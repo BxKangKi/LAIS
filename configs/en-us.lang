@@ -121,5 +121,8 @@
   "models.install_selected": "⬇ Install Selected",
   "models.install_selected_n": "⬇ Install Selected ({count} · ~{gb} GB)",
   "models.install_all": "⬇ Install All",
-  "models.confirm_install_all": "Download all {count} remaining model(s) (~{gb} GB)?"
+  "models.confirm_install_all": "Download all {count} remaining model(s) (~{gb} GB)?",
+  "models.safety_standard": "Standard",
+  "models.safety_uncensored": "Uncensored",
+  "models.safety_universal": "Universal"
 }

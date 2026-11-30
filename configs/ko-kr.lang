@@ -121,5 +121,8 @@
   "models.install_selected": "⬇ 선택 설치",
   "models.install_selected_n": "⬇ 선택 설치 ({count}개 · ~{gb} GB)",
   "models.install_all": "⬇ 전체 설치",
-  "models.confirm_install_all": "미설치 모델 {count}개(약 {gb} GB)를 모두 다운로드할까요?"
+  "models.confirm_install_all": "미설치 모델 {count}개(약 {gb} GB)를 모두 다운로드할까요?",
+  "models.safety_standard": "표준",
+  "models.safety_uncensored": "무검열",
+  "models.safety_universal": "공용"
 }

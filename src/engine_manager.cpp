@@ -752,7 +752,7 @@ bool install_models_by_selector(Config& cfg, std::string_view selector) {
         if (!visited.insert(asset.key).second) return;
         for (const auto& key : asset.dependencies) {
             auto it = std::find_if(cfg.models.begin(), cfg.models.end(), [&](const auto& m) { return m.key == key; });
-            if (it == cfg.models.end() || it->safety != asset.safety) { dependency_ok = false; continue; }
+            if (it == cfg.models.end() || (it->safety != asset.safety && it->safety != "universal")) { dependency_ok = false; continue; }
             include(*it);
         }
         ordered.push_back(asset);

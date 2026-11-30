@@ -310,7 +310,7 @@ static fs::path profile_path(const Config& cfg, const json::Value& profile, std:
     const std::string mode = profile.get_string("mode");
     if (filename.empty()) return {};
     for (const auto& asset : cfg.models) {
-        if (asset.key == role && asset.filename == filename && asset.safety == mode)
+        if (asset.key == role && asset.filename == filename && (asset.safety == mode || asset.safety == "universal"))
             return fs::path(cfg.models_dir) / asset.subdir / filename;
     }
     return {}; // A missing or wrong-mode assignment is never replaced by another mode.

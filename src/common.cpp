@@ -1001,7 +1001,7 @@ bool Config::load_models_json() {
             a.key         = item.get_string("key", "");
             a.category    = item.get_string("category", "");
             a.safety = item.get_string("safety", "standard");
-            if (a.safety != "standard" && a.safety != "uncensored") {
+            if (a.safety != "standard" && a.safety != "uncensored" && a.safety != "universal") {
                 log_err("Invalid model mode; expected standard or uncensored."); models.clear(); return false;
             }
             if (const auto* tiers = item.get("tiers"); tiers && tiers->is_array()) {
@@ -1156,7 +1156,8 @@ std::vector<ModelAsset> match_models_by_selector(const Config& cfg, std::string_
             if (filter == "safe" || filter == "censored") filter = "standard";
             if (filter == "abliterated" || filter == "nsfw") filter = "uncensored";
             if (filter == "all" || filter == "*") continue;
-            if (filter == "standard" || filter == "uncensored") match = match && m.safety == filter;
+            if (filter == "common" || filter == "shared") filter = "universal";
+            if (filter == "standard" || filter == "uncensored" || filter == "universal") match = match && m.safety == filter;
             else if (filter == "eco" || filter == "high") match = match &&
                 std::find(m.tiers.begin(), m.tiers.end(), filter) != m.tiers.end();
             else if (filter == "coder") match = match && m.category == "llm";

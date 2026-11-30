@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.8.4 - Embedded Local Studio WebUI (Chunked for MSVC)
+// LAIS (Local AI Studio) v3.8.5 - Embedded Local Studio WebUI (Chunked for MSVC)
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -267,6 +267,7 @@ inline const std::string& get_webui_html() {
   .model-tag.ok { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
   .model-tag.unc { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
   .model-tag.std { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8; }
+  .model-tag.uni { background: rgba(168, 85, 247, 0.16); border-color: rgba(168, 85, 247, 0.45); color: #c084fc; }
   .model-actions { display: flex; gap: 6px; flex-shrink: 0; }
   .model-chk { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
 </style>
@@ -346,6 +347,7 @@ inline const std::string& get_webui_html() {
       <button type="button" class="model-chip" data-filter="music" onclick="setModelFilter('music')">Music</button>
       <button type="button" class="model-chip" data-filter="standard" onclick="setModelFilter('standard')">Standard</button>
       <button type="button" class="model-chip" data-filter="uncensored" onclick="setModelFilter('uncensored')">Uncensored</button>
+      <button type="button" class="model-chip" data-filter="universal" onclick="setModelFilter('universal')">Universal</button>
     </div>
 
     <div class="model-list" id="modelsList"></div>
@@ -386,12 +388,12 @@ inline const std::string& get_webui_html() {
   </label>
 
   <label class="safety-pill safe" id="safetyPillLabel" title="Select separate standard or uncensored model pipelines." data-i18n-title="mode.tooltip">
-    <input type="checkbox" id="uncensoredToggle" onchange="onUncensoredCheckboxChange()" style="margin:0;">
+)LAIS_HTML",
+            R"LAIS_HTML(    <input type="checkbox" id="uncensoredToggle" onchange="onUncensoredCheckboxChange()" style="margin:0;">
     <span id="safetyPillText"><span data-i18n="mode.standard">🛡️ Standard</span></span>
   </label>
 
-)LAIS_HTML",
-            R"LAIS_HTML(  <label class="toggle" title="Enable the model’s reasoning mode." data-i18n-title="reasoning.tooltip">
+  <label class="toggle" title="Enable the model’s reasoning mode." data-i18n-title="reasoning.tooltip">
     <input type="checkbox" id="reasoningToggle">
     <strong><span data-i18n="reasoning.label">Reasoning</span></strong>
   </label>
@@ -496,7 +498,7 @@ inline const std::string& get_webui_html() {
   };
 })();
 // Language bundles affect interface strings only; never mutate model prompts or messages.
-const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again.","models.open":"📦 Models","models.tooltip":"Download and manage local AI models","models.title":"📦 Model Manager","models.open_folder":"📂 Open folder","models.refresh":"↻ Refresh","models.cancel":"■ Cancel","models.download":"⬇ Download","models.delete":"🗑 Delete","models.installed":"Installed","models.not_installed":"Not installed","models.downloading":"Downloading…","models.summary":"{installed} / {total} installed · {disk} GB on disk","models.confirm_delete":"Delete installed model '{name}' from disk?","models.select_all":"Select all","models.install_selected":"⬇ Install Selected","models.install_selected_n":"⬇ Install Selected ({count} · ~{gb} GB)","models.install_all":"⬇ Install All","models.confirm_install_all":"Download all {count} remaining model(s) (~{gb} GB)?"};
+const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again.","models.open":"📦 Models","models.tooltip":"Download and manage local AI models","models.title":"📦 Model Manager","models.open_folder":"📂 Open folder","models.refresh":"↻ Refresh","models.cancel":"■ Cancel","models.download":"⬇ Download","models.delete":"🗑 Delete","models.installed":"Installed","models.not_installed":"Not installed","models.downloading":"Downloading…","models.summary":"{installed} / {total} installed · {disk} GB on disk","models.confirm_delete":"Delete installed model '{name}' from disk?","models.select_all":"Select all","models.install_selected":"⬇ Install Selected","models.install_selected_n":"⬇ Install Selected ({count} · ~{gb} GB)","models.install_all":"⬇ Install All","models.confirm_install_all":"Download all {count} remaining model(s) (~{gb} GB)?","models.safety_standard":"Standard","models.safety_uncensored":"Uncensored","models.safety_universal":"Universal"};
 const GENERATION_UI_KO = {"prompt.stop":"■ 생성 중지","prompt.stopping":"중지 중…","prompt.stop_tooltip":"현재 생성 작업 중지","request.stopping":"생성 작업을 중지하고 있습니다…","request.stopped":"생성을 중지했습니다.","request.stop_failed":"생성 중지 실패: {error}. 다시 시도해 주세요."};
 let uiStrings = {...FALLBACK_UI_EN};
 let currentUiLanguage = 'en-us';
@@ -544,7 +546,8 @@ async function changeUiLanguage(code) {
   setCookie('lais_ui_language', code, 365);
   applyUiLanguage();
 }
-async function initializeUiLanguage() {
+)LAIS_HTML",
+            R"LAIS_HTML(async function initializeUiLanguage() {
   let saved;
   try { saved = localStorage.getItem('lais_ui_language'); } catch (_) {}
   saved = saved || getCookie('lais_ui_language');
@@ -552,8 +555,7 @@ async function initializeUiLanguage() {
   await changeUiLanguage(selected);
 }
 
-)LAIS_HTML",
-            R"LAIS_HTML(// ==============================================================================
+// ==============================================================================
 // 1. Cookie, Theme (Dark/White) & Content Filter (Safe/Uncensored) Management
 // ==============================================================================
 function setCookie(name, value, days) {
@@ -706,7 +708,7 @@ function renderModelsList() {
   const items = (d.models || []).filter(m => {
     if (currentModelFilter === 'all') return true;
     if (currentModelFilter === 'installed') return !!m.installed;
-    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored') return m.safety === currentModelFilter;
+    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored' || currentModelFilter === 'universal') return m.safety === currentModelFilter;
     return (m.category || '').toLowerCase() === currentModelFilter;
   });
 
@@ -764,8 +766,16 @@ function renderModelsList() {
     title.appendChild(catTag);
 
     const safTag = document.createElement('span');
-    safTag.className = 'model-tag ' + (m.safety === 'uncensored' ? 'unc' : 'std');
-    safTag.textContent = m.safety === 'uncensored' ? 'Uncensored' : 'Standard';
+    if (m.safety === 'universal') {
+      safTag.className = 'model-tag uni';
+      safTag.textContent = tUi('models.safety_universal');
+    } else if (m.safety === 'uncensored') {
+      safTag.className = 'model-tag unc';
+      safTag.textContent = tUi('models.safety_uncensored');
+    } else {
+      safTag.className = 'model-tag std';
+      safTag.textContent = tUi('models.safety_standard');
+    }
     title.appendChild(safTag);
 
     if (m.installed) {
@@ -842,9 +852,10 @@ function toggleSelectAllVisibleModels(checked) {
     if (m.installed) return false;
     if (currentModelFilter === 'all') return true;
     if (currentModelFilter === 'installed') return false;
-    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored') return m.safety === currentModelFilter;
+    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored' || currentModelFilter === 'universal') return m.safety === currentModelFilter;
     return (m.category || '').toLowerCase() === currentModelFilter;
-  });
+)LAIS_HTML",
+            R"LAIS_HTML(  });
   for (const m of items) {
     if (checked) selectedModelKeys.add(m.key);
     else selectedModelKeys.delete(m.key);
@@ -865,8 +876,7 @@ async function startModelInstall(selector, keys) {
     if (!modelsPollTimer) {
       modelsPollTimer = setInterval(refreshModelsCatalog, 1500);
     }
-)LAIS_HTML",
-            R"LAIS_HTML(    await refreshModelsCatalog();
+    await refreshModelsCatalog();
   } catch (e) {
     alert(String(e));
   }
@@ -1183,7 +1193,8 @@ async function openChatSession(id, fromGeneration = false) {
           m.kind || '',
           m.attached_name || '',
           idx
-        );
+)LAIS_HTML",
+            R"LAIS_HTML(        );
       });
     } else {
       showWelcomeBanner();
@@ -1202,8 +1213,7 @@ function appendMessage(role, text, thinkingText, tier, reason, mediaUrl, downloa
     tag.className = 'route-tag';
     tag.textContent = tier === 'ROUTING' ? tUi('status.routing') : (reason ? `${tier} • ${reason}` : tier);
     if (tier === 'ROUTING') tag.dataset.i18n = 'status.routing';
-)LAIS_HTML",
-            R"LAIS_HTML(    div.appendChild(tag);
+    div.appendChild(tag);
   }
   if (attachedName) {
     const att = document.createElement('div');

@@ -179,7 +179,7 @@ BridgeResponse LocalApiDispatcher::start_model_download(const std::string& selec
         for (const auto& dep_key : asset.dependencies) {
             auto it = std::find_if(cfg_.models.begin(), cfg_.models.end(),
                                    [&](const auto& m) { return m.key == dep_key; });
-            if (it != cfg_.models.end() && it->safety == asset.safety) {
+            if (it != cfg_.models.end() && (it->safety == asset.safety || it->safety == "universal")) {
                 include(*it);
             }
         }
