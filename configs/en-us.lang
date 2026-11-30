@@ -109,8 +109,6 @@
   "models.title": "📦 Model Manager",
   "models.open_folder": "📂 Open folder",
   "models.refresh": "↻ Refresh",
-  "models.install_eco": "⬇ Install Eco Pack",
-  "models.install_std": "⬇ Install Standard",
   "models.cancel": "■ Cancel",
   "models.download": "⬇ Download",
   "models.delete": "🗑 Delete",
@@ -118,5 +116,10 @@
   "models.not_installed": "Not installed",
   "models.downloading": "Downloading…",
   "models.summary": "{installed} / {total} installed · {disk} GB on disk",
-  "models.confirm_delete": "Delete installed model '{name}' from disk?"
+  "models.confirm_delete": "Delete installed model '{name}' from disk?",
+  "models.select_all": "Select all",
+  "models.install_selected": "⬇ Install Selected",
+  "models.install_selected_n": "⬇ Install Selected ({count} · ~{gb} GB)",
+  "models.install_all": "⬇ Install All",
+  "models.confirm_install_all": "Download all {count} remaining model(s) (~{gb} GB)?"
 }

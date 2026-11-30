@@ -150,12 +150,23 @@ std::string LocalApiDispatcher::build_models_catalog_json() {
     return o.str();
 }
 
-BridgeResponse LocalApiDispatcher::start_model_download(const std::string& selector) {
-    if (selector.empty()) {
-        return {400, "application/json", "{\"ok\":false,\"error\":\"Missing model selector\"}"};
+BridgeResponse LocalApiDispatcher::start_model_download(const std::string& selector, const std::vector<std::string>& keys) {
+    std::vector<ModelAsset> targets;
+    std::string effective_selector = selector;
+    if (!keys.empty()) {
+        std::set<std::string> wanted(keys.begin(), keys.end());
+        for (const auto& m : cfg_.models) {
+            if (wanted.count(m.key)) targets.push_back(m);
+        }
+        if (effective_selector.empty()) {
+            effective_selector = std::to_string(targets.size()) + " selected";
+        }
+    } else {
+        if (selector.empty()) {
+            return {400, "application/json", "{\"ok\":false,\"error\":\"Missing model selector\"}"};
+        }
+        targets = match_models_by_selector(cfg_, selector);
     }
-
-    auto targets = match_models_by_selector(cfg_, selector);
     if (targets.empty()) {
         return {404, "application/json", "{\"ok\":false,\"error\":\"No matching model found in catalog\"}"};
     }
@@ -189,7 +200,7 @@ BridgeResponse LocalApiDispatcher::start_model_download(const std::string& selec
         dl_cancel_state_ = cancel_state;
         dl_status_ = DownloadStatus{};
         dl_status_.running = true;
-        dl_status_.selector = selector;
+        dl_status_.selector = effective_selector;
         dl_status_.total_files = static_cast<int>(ordered.size());
         dl_status_.status = "downloading";
     }
@@ -311,7 +322,15 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
     }
     if (method == "POST" && path == "/api/models/install") {
         json::Value j = json::parse(body);
-        return start_model_download(j.get_string("selector", ""));
+        std::vector<std::string> keys;
+        if (const json::Value* arr = j.get("keys"); arr && arr->is_array()) {
+            for (const auto& item : std::get<json::Array>(arr->v)) {
+                if (item.is_string() && !item.as_string().empty()) {
+                    keys.push_back(item.as_string());
+                }
+            }
+        }
+        return start_model_download(j.get_string("selector", ""), keys);
     }
     if (method == "POST" && path == "/api/models/cancel") {
         return cancel_model_download();

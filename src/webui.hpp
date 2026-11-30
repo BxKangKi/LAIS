@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.8.0 - Embedded Local Studio WebUI (Chunked for MSVC)
+// LAIS (Local AI Studio) v3.8.4 - Embedded Local Studio WebUI (Chunked for MSVC)
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -268,6 +268,7 @@ inline const std::string& get_webui_html() {
   .model-tag.unc { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
   .model-tag.std { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8; }
   .model-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .model-chk { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -316,9 +317,13 @@ inline const std::string& get_webui_html() {
 
     <div class="model-summary-bar">
       <span id="modelsSummaryText">Loading catalog...</span>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" class="primary" onclick="startModelInstall('eco')" style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_eco">⬇ Install Eco Pack</span></button>
-        <button type="button" class="secondary" onclick="startModelInstall('standard')" style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_std">⬇ Install Standard</span></button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:0.78rem;color:var(--text);">
+          <input type="checkbox" id="selectAllModelsChk" class="model-chk" onchange="toggleSelectAllVisibleModels(this.checked)">
+          <span data-i18n="models.select_all">Select all</span>
+        </label>
+        <button type="button" class="primary" id="installSelectedBtn" onclick="startSelectedModelsInstall()" disabled style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_selected">⬇ Install Selected</span></button>
+        <button type="button" class="secondary" id="installAllBtn" onclick="startInstallAllModels()" style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_all">⬇ Install All</span></button>
       </div>
     </div>
 
@@ -385,7 +390,8 @@ inline const std::string& get_webui_html() {
     <span id="safetyPillText"><span data-i18n="mode.standard">🛡️ Standard</span></span>
   </label>
 
-  <label class="toggle" title="Enable the model’s reasoning mode." data-i18n-title="reasoning.tooltip">
+)LAIS_HTML",
+            R"LAIS_HTML(  <label class="toggle" title="Enable the model’s reasoning mode." data-i18n-title="reasoning.tooltip">
     <input type="checkbox" id="reasoningToggle">
     <strong><span data-i18n="reasoning.label">Reasoning</span></strong>
   </label>
@@ -394,8 +400,7 @@ inline const std::string& get_webui_html() {
     <select id="tierSelect">
       <option value="auto" data-i18n="tier.auto">Auto (quality within available VRAM)</option>
       <option value="high" data-i18n="tier.high">High (Eco fallback if needed)</option>
-)LAIS_HTML",
-            R"LAIS_HTML(      <option value="eco" data-i18n="tier.eco">Eco (lower VRAM use)</option>
+      <option value="eco" data-i18n="tier.eco">Eco (lower VRAM use)</option>
     </select>
   </label>
 
@@ -491,7 +496,7 @@ inline const std::string& get_webui_html() {
   };
 })();
 // Language bundles affect interface strings only; never mutate model prompts or messages.
-const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again.","models.open":"📦 Models","models.tooltip":"Download and manage local AI models","models.title":"📦 Model Manager","models.open_folder":"📂 Open folder","models.refresh":"↻ Refresh","models.install_eco":"⬇ Install Eco Pack","models.install_std":"⬇ Install Standard","models.cancel":"■ Cancel","models.download":"⬇ Download","models.delete":"🗑 Delete","models.installed":"Installed","models.not_installed":"Not installed","models.downloading":"Downloading…","models.summary":"{installed} / {total} installed · {disk} GB on disk","models.confirm_delete":"Delete installed model '{name}' from disk?"};
+const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again.","models.open":"📦 Models","models.tooltip":"Download and manage local AI models","models.title":"📦 Model Manager","models.open_folder":"📂 Open folder","models.refresh":"↻ Refresh","models.cancel":"■ Cancel","models.download":"⬇ Download","models.delete":"🗑 Delete","models.installed":"Installed","models.not_installed":"Not installed","models.downloading":"Downloading…","models.summary":"{installed} / {total} installed · {disk} GB on disk","models.confirm_delete":"Delete installed model '{name}' from disk?","models.select_all":"Select all","models.install_selected":"⬇ Install Selected","models.install_selected_n":"⬇ Install Selected ({count} · ~{gb} GB)","models.install_all":"⬇ Install All","models.confirm_install_all":"Download all {count} remaining model(s) (~{gb} GB)?"};
 const GENERATION_UI_KO = {"prompt.stop":"■ 생성 중지","prompt.stopping":"중지 중…","prompt.stop_tooltip":"현재 생성 작업 중지","request.stopping":"생성 작업을 중지하고 있습니다…","request.stopped":"생성을 중지했습니다.","request.stop_failed":"생성 중지 실패: {error}. 다시 시도해 주세요."};
 let uiStrings = {...FALLBACK_UI_EN};
 let currentUiLanguage = 'en-us';
@@ -547,7 +552,8 @@ async function initializeUiLanguage() {
   await changeUiLanguage(selected);
 }
 
-// ==============================================================================
+)LAIS_HTML",
+            R"LAIS_HTML(// ==============================================================================
 // 1. Cookie, Theme (Dark/White) & Content Filter (Safe/Uncensored) Management
 // ==============================================================================
 function setCookie(name, value, days) {
@@ -565,8 +571,7 @@ function getCookie(name) {
   const parts = document.cookie.split(';');
   for (let p of parts) {
     p = p.trim();
-)LAIS_HTML",
-            R"LAIS_HTML(    if (p.indexOf(eq) === 0) return decodeURIComponent(p.substring(eq.length));
+    if (p.indexOf(eq) === 0) return decodeURIComponent(p.substring(eq.length));
   }
   return "";
 }
@@ -625,6 +630,7 @@ function closeSettingsModal() {
 let cachedModelsData = null;
 let currentModelFilter = 'all';
 let modelsPollTimer = null;
+const selectedModelKeys = new Set();
 
 function openModelsModal() {
   document.getElementById('modelsModal').classList.add('active');
@@ -704,10 +710,44 @@ function renderModelsList() {
     return (m.category || '').toLowerCase() === currentModelFilter;
   });
 
+  // Drop any keys that became installed
+  for (const m of (d.models || [])) {
+    if (m.installed) selectedModelKeys.delete(m.key);
+  }
+  updateSelectedInstallButton();
+
+  const selectableVisible = items.filter(m => !m.installed);
+  const selAllChk = document.getElementById('selectAllModelsChk');
+  if (selAllChk) {
+    selAllChk.disabled = selectableVisible.length === 0 || !!dl.running;
+    selAllChk.checked = selectableVisible.length > 0 && selectableVisible.every(m => selectedModelKeys.has(m.key));
+  }
+  const installAllBtn = document.getElementById('installAllBtn');
+  if (installAllBtn) {
+    const remaining = (d.models || []).filter(m => !m.installed).length;
+    installAllBtn.disabled = remaining === 0 || !!dl.running;
+  }
+
   listEl.innerHTML = '';
   for (const m of items) {
     const row = document.createElement('div');
     row.className = 'model-row';
+
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.className = 'model-chk';
+    chk.checked = m.installed ? true : selectedModelKeys.has(m.key);
+    chk.disabled = !!m.installed || !!dl.running;
+    chk.onchange = () => {
+      if (chk.checked) selectedModelKeys.add(m.key);
+      else selectedModelKeys.delete(m.key);
+      updateSelectedInstallButton();
+      const sChk = document.getElementById('selectAllModelsChk');
+      if (sChk) {
+        sChk.checked = selectableVisible.length > 0 && selectableVisible.every(x => selectedModelKeys.has(x.key));
+      }
+    };
+    row.appendChild(chk);
 
     const info = document.createElement('div');
     info.className = 'model-info';
@@ -777,22 +817,76 @@ function renderModelsList() {
   }
 }
 
-async function startModelInstall(selector) {
+function updateSelectedInstallButton() {
+  const btn = document.getElementById('installSelectedBtn');
+  if (!btn) return;
+  const dlRunning = !!(cachedModelsData && cachedModelsData.active_download && cachedModelsData.active_download.running);
+  const models = (cachedModelsData && cachedModelsData.models) || [];
+  let count = 0;
+  let totalGb = 0;
+  for (const m of models) {
+    if (!m.installed && selectedModelKeys.has(m.key)) {
+      count++;
+      totalGb += Number(m.approx_gb || 0);
+    }
+  }
+  btn.disabled = count === 0 || dlRunning;
+  btn.textContent = count > 0
+    ? tUi('models.install_selected_n', { count: String(count), gb: totalGb.toFixed(1) })
+    : tUi('models.install_selected');
+}
+
+function toggleSelectAllVisibleModels(checked) {
+  if (!cachedModelsData) return;
+  const items = (cachedModelsData.models || []).filter(m => {
+    if (m.installed) return false;
+    if (currentModelFilter === 'all') return true;
+    if (currentModelFilter === 'installed') return false;
+    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored') return m.safety === currentModelFilter;
+    return (m.category || '').toLowerCase() === currentModelFilter;
+  });
+  for (const m of items) {
+    if (checked) selectedModelKeys.add(m.key);
+    else selectedModelKeys.delete(m.key);
+  }
+  renderModelsList();
+}
+
+async function startModelInstall(selector, keys) {
   try {
+    const payload = (keys && keys.length > 0) ? { keys } : { selector };
     const r = await fetch('/api/models/install', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selector })
+      body: JSON.stringify(payload)
     });
     const d = await r.json();
     if (!d.ok && d.error) alert(d.error);
     if (!modelsPollTimer) {
       modelsPollTimer = setInterval(refreshModelsCatalog, 1500);
     }
-    await refreshModelsCatalog();
+)LAIS_HTML",
+            R"LAIS_HTML(    await refreshModelsCatalog();
   } catch (e) {
     alert(String(e));
   }
+}
+
+async function startSelectedModelsInstall() {
+  const keys = Array.from(selectedModelKeys);
+  if (keys.length === 0) return;
+  selectedModelKeys.clear();
+  await startModelInstall('', keys);
+}
+
+async function startInstallAllModels() {
+  if (!cachedModelsData) return;
+  const remaining = (cachedModelsData.models || []).filter(m => !m.installed);
+  if (remaining.length === 0) return;
+  const totalGb = remaining.reduce((acc, m) => acc + Number(m.approx_gb || 0), 0);
+  if (!confirm(tUi('models.confirm_install_all', { count: String(remaining.length), gb: totalGb.toFixed(1) }))) return;
+  selectedModelKeys.clear();
+  await startModelInstall('all');
 }
 
 async function cancelModelInstall() {
@@ -890,8 +984,7 @@ async function copyTextWithFeedback(btnEl, textToCopy, defaultLabel) {
       ta.value = textToCopy;
       document.body.appendChild(ta);
       ta.select();
-)LAIS_HTML",
-            R"LAIS_HTML(      document.execCommand('copy');
+      document.execCommand('copy');
       ta.remove();
     }
     btnEl.textContent = tUi('copy.done');
@@ -1109,7 +1202,8 @@ function appendMessage(role, text, thinkingText, tier, reason, mediaUrl, downloa
     tag.className = 'route-tag';
     tag.textContent = tier === 'ROUTING' ? tUi('status.routing') : (reason ? `${tier} • ${reason}` : tier);
     if (tier === 'ROUTING') tag.dataset.i18n = 'status.routing';
-    div.appendChild(tag);
+)LAIS_HTML",
+            R"LAIS_HTML(    div.appendChild(tag);
   }
   if (attachedName) {
     const att = document.createElement('div');
@@ -1220,8 +1314,7 @@ function appendMessage(role, text, thinkingText, tier, reason, mediaUrl, downloa
 
   stream.appendChild(div);
   stream.scrollTop = stream.scrollHeight;
-)LAIS_HTML",
-            R"LAIS_HTML(  return div;
+  return div;
 }
 
 function updateGenerationControls() {

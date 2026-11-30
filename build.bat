@@ -1,6 +1,6 @@
 @echo off
 REM ==============================================================================
-REM LAIS (Local AI Studio) v3.8.3 - Single Static Windows x64 Builder & Packager
+REM LAIS (Local AI Studio) v3.8.4 - Single Static Windows x64 Builder & Packager
 REM ------------------------------------------------------------------------------
 REM Stores ALL build caches & artifacts under .\build\ (engines, cache, obj,
 REM LAIS.exe, lais.zip, build.log) and installs runtime files into %LAIS_DIR%.
@@ -118,7 +118,7 @@ for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractiv
 for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractive -Command "(Get-Content -Raw -Encoding UTF8 '%SOURCES_JSON%' | ConvertFrom-Json).acestep_cpp_repo"`) do set "ACE_REPO=%%i"
 
 echo ==============================================================================
-echo  LAIS (Local AI Studio) v3.8.3 - Single Static Windows x64 Builder ^& Packager
+echo  LAIS (Local AI Studio) v3.8.4 - Single Static Windows x64 Builder ^& Packager
 echo ==============================================================================
 
 set "VS_PATH="

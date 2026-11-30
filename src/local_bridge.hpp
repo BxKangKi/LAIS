@@ -59,7 +59,7 @@ private:
     static bool valid_request_id(const std::string& id);
     void prune_generations_locked();
     std::string build_models_catalog_json();
-    BridgeResponse start_model_download(const std::string& selector);
+    BridgeResponse start_model_download(const std::string& selector, const std::vector<std::string>& keys = {});
     BridgeResponse cancel_model_download();
 };
 

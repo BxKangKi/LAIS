@@ -109,8 +109,6 @@
   "models.title": "📦 모델 관리",
   "models.open_folder": "📂 폴더 열기",
   "models.refresh": "↻ 새로고침",
-  "models.install_eco": "⬇ Eco 팩 설치",
-  "models.install_std": "⬇ 표준 모델 설치",
   "models.cancel": "■ 취소",
   "models.download": "⬇ 다운로드",
   "models.delete": "🗑 삭제",
@@ -118,5 +116,10 @@
   "models.not_installed": "미설치",
   "models.downloading": "다운로드 중…",
   "models.summary": "{installed} / {total}개 설치됨 · 디스크 사용 {disk} GB",
-  "models.confirm_delete": "설치된 모델 '{name}'을(를) 디스크에서 삭제할까요?"
+  "models.confirm_delete": "설치된 모델 '{name}'을(를) 디스크에서 삭제할까요?",
+  "models.select_all": "전체 선택",
+  "models.install_selected": "⬇ 선택 설치",
+  "models.install_selected_n": "⬇ 선택 설치 ({count}개 · ~{gb} GB)",
+  "models.install_all": "⬇ 전체 설치",
+  "models.confirm_install_all": "미설치 모델 {count}개(약 {gb} GB)를 모두 다운로드할까요?"
 }
