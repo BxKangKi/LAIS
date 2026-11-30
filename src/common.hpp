@@ -69,7 +69,7 @@ namespace lais {
 
 namespace fs = std::filesystem;
 
-inline constexpr const char* LAIS_VERSION = "3.7.0";
+inline constexpr const char* LAIS_VERSION = "3.8.0";
 
 #ifdef _WIN32
 using socket_t = SOCKET;
@@ -87,8 +87,6 @@ extern std::atomic<bool> g_in_interactive_repl;
 void close_socket(socket_t s);
 void set_env_var(const char* name, const char* value);
 pid_t get_current_pid();
-FILE* open_pipe_read(const char* cmd);
-int close_pipe_read(FILE* pipe);
 const char* null_stderr_redirect();
 const char* null_all_redirect();
 const char* exe_suffix();
@@ -210,13 +208,9 @@ struct Config {
     std::string config_file;     // ~/lais/configs/settings.json
     std::string sources_file;    // ~/lais/configs/sources.json
     std::string models_file;     // ~/lais/configs/models.json
-    std::string user_file;       // ~/lais/data/user.json
     std::string sessions_file;   // ~/lais/data/sessions.json
     std::string history_file;    // ~/lais/history.log
-    std::string pid_file;        // ~/lais/cache/lais.pid
 
-    std::string bind_host          = "0.0.0.0";
-    int         bind_port          = 3000;
     int         llama_port         = 18080;
     std::string default_tier       = "auto";
     bool        default_uncensored = false; // Default: Safe Mode (Censored / Aligned)
@@ -337,9 +331,6 @@ bool install_models_by_selector(Config& cfg, std::string_view selector);
 bool uninstall_models_by_selector(Config& cfg, std::string_view selector);
 fs::path install_self_binary(const Config& cfg, const char* argv0, bool install_usr_local = true);
 void sync_existing_global_binaries(const Config& cfg, const char* argv0);
-bool is_service_running(const Config& cfg);
-bool start_lais_service(Config& cfg, const char* argv0);
-bool stop_lais_service(const Config& cfg);
 void print_models_table(Config& cfg);
 void print_status(Config& cfg);
 void print_help();
@@ -427,6 +418,9 @@ private:
     mutable std::mutex state_mu_;
     MemoryStats cached_stats_;
     pid_t llama_pid_ = -1;
+#ifdef _WIN32
+    void* llama_job_ = nullptr;
+#endif
     std::string active_llm_path_;
     std::string active_mmproj_path_;
     std::string active_llm_name_ = "None (Idle - 0 MB VRAM)";
@@ -474,6 +468,5 @@ private:
         const MemoryStats& after);
 };
 
-bool run_http_server_forever(const Config& cfg, InferenceCoordinator& coord);
 
 } // namespace lais

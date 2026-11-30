@@ -459,7 +459,7 @@ void InferenceCoordinator::background_maintenance_loop() {
     touch_activity();
     while (!stopping_.load(std::memory_order_relaxed) &&
            !g_shutdown_requested.load(std::memory_order_relaxed)) {
-        for (int i = 0; i < 20; ++i) {
+        for (int i = 0; i < 25; ++i) {
             if (stopping_.load(std::memory_order_relaxed) ||
                 g_shutdown_requested.load(std::memory_order_relaxed)) return;
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1664,6 +1664,11 @@ bool InferenceCoordinator::is_llama_process_alive_locked() {
 void InferenceCoordinator::stop_llama_server_locked() {
     if (llama_pid_ > 0) {
 #ifdef _WIN32
+        if (llama_job_) {
+            ::TerminateJobObject(static_cast<HANDLE>(llama_job_), 0);
+            ::CloseHandle(static_cast<HANDLE>(llama_job_));
+            llama_job_ = nullptr;
+        }
         HANDLE hProc = ::OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(llama_pid_));
         if (hProc) {
             ::TerminateProcess(hProc, 0);
@@ -1763,6 +1768,21 @@ bool InferenceCoordinator::ensure_llama_server_locked(
         &pi);
     if (hLog != INVALID_HANDLE_VALUE) ::CloseHandle(hLog);
     if (!ok) return false;
+    if (llama_job_) {
+        ::CloseHandle(static_cast<HANDLE>(llama_job_));
+        llama_job_ = nullptr;
+    }
+    HANDLE hJob = ::CreateJobObjectA(nullptr, nullptr);
+    if (hJob) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli{};
+        jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (::SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli)) &&
+            ::AssignProcessToJobObject(hJob, pi.hProcess)) {
+            llama_job_ = hJob;
+        } else {
+            ::CloseHandle(hJob);
+        }
+    }
     ::CloseHandle(pi.hThread);
     ::CloseHandle(pi.hProcess);
     llama_pid_ = static_cast<pid_t>(pi.dwProcessId);

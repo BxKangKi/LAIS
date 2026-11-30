@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #include "common.hpp"
-#include "crypto_pake.hpp"
 
 namespace lais {
 
@@ -115,6 +114,10 @@ bool download_hf_asset(
     bool use_auth_header = false;
 
     for (int attempt = 1; attempt <= max_attempts; ++attempt) {
+        if (generation_cancelled()) {
+            log_warn("Download cancelled for " + label);
+            return false;
+        }
         uint64_t prev_sz = fs::exists(part, ec) ? fs::file_size(part, ec) : 0ULL;
         if (prev_sz == 0 && fs::exists(part, ec)) {
             fs::remove(part, ec);
@@ -170,7 +173,10 @@ bool download_hf_asset(
         log_warn("Download interrupted (curl exit " + std::to_string(exit_code) + ") on attempt " +
                  std::to_string(attempt) + "/" + std::to_string(max_attempts) +
                  " [" + active_url + "]; resuming in 5s...");
-        std::this_thread::sleep_for(std::chrono::seconds(5));
+        for (int s = 0; s < 50; ++s) {
+            if (generation_cancelled() || g_shutdown_requested.load(std::memory_order_relaxed)) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
     }
     log_err("Failed to download " + label + " after " + std::to_string(max_attempts) + " attempts.");
     return false;
@@ -299,11 +305,6 @@ static fs::path prepare_cuda_glibc242_compat(const Config& cfg, const fs::path& 
                 std::string patched = patch_math_functions_content(raw);
                 fs::path out_hdr = compat_dir / "crt/math_functions.h";
                 write_file_atomic(out_hdr, patched, 0644);
-                if (can_run_sudo()) {
-                    run_cmd("sudo cp -f " + shell_quote(out_hdr.string()) + " " + shell_quote(hdr.string()) +
-                            " && sudo chmod 0644 " + shell_quote(hdr.string()), true);
-                }
-                log_ok("Synced glibc 2.42 CUDA math_functions.h patch (lines 629/653 noexcept; lines 5706-5714 float overloads clean).");
                 return compat_dir;
             }
         }
@@ -858,18 +859,20 @@ fs::path install_self_binary(const Config& cfg, const char* argv0, bool install_
         (void)install_usr_local;
         HKEY hKey = nullptr;
         if (::RegOpenKeyExA(HKEY_CURRENT_USER, "Environment", 0, KEY_READ | KEY_WRITE, &hKey) == ERROR_SUCCESS) {
-            char cur_path[8192] = {0};
+            char cur_path[16384] = {0};
             DWORD sz = sizeof(cur_path) - 1;
             DWORD type = REG_EXPAND_SZ;
-            (void)::RegQueryValueExA(hKey, "Path", nullptr, &type, reinterpret_cast<LPBYTE>(cur_path), &sz);
-            std::string path_str(cur_path);
-            if (to_lower_ascii(path_str).find(to_lower_ascii(cfg.bin_dir)) == std::string::npos) {
-                if (!path_str.empty() && path_str.back() != ';') path_str.push_back(';');
-                path_str += cfg.bin_dir;
-                (void)::RegSetValueExA(
-                    hKey, "Path", 0, REG_EXPAND_SZ,
-                    reinterpret_cast<const BYTE*>(path_str.c_str()),
-                    static_cast<DWORD>(path_str.size() + 1));
+            LSTATUS qrc = ::RegQueryValueExA(hKey, "Path", nullptr, &type, reinterpret_cast<LPBYTE>(cur_path), &sz);
+            if (qrc == ERROR_SUCCESS || qrc == ERROR_FILE_NOT_FOUND) {
+                std::string path_str = (qrc == ERROR_SUCCESS) ? std::string(cur_path) : std::string();
+                if (to_lower_ascii(path_str).find(to_lower_ascii(cfg.bin_dir)) == std::string::npos) {
+                    if (!path_str.empty() && path_str.back() != ';') path_str.push_back(';');
+                    path_str += cfg.bin_dir;
+                    (void)::RegSetValueExA(
+                        hKey, "Path", 0, REG_EXPAND_SZ,
+                        reinterpret_cast<const BYTE*>(path_str.c_str()),
+                        static_cast<DWORD>(path_str.size() + 1));
+                }
             }
             ::RegCloseKey(hKey);
         }
@@ -1024,346 +1027,6 @@ void sync_existing_global_binaries(const Config& cfg, const char* argv0) {
     }
 }
 
-static bool is_systemd_active() {
-#ifdef _WIN32
-    return false;
-#else
-    return capture_cmd("cat /proc/1/comm 2>/dev/null") == "systemd" && command_exists("systemctl");
-#endif
-}
-
-static std::string get_systemd_unit_name() {
-#ifdef _WIN32
-    return "lais.service";
-#else
-    return "lais-" + std::to_string(::getuid()) + ".service";
-#endif
-}
-
-bool is_service_running(const Config& cfg) {
-#ifndef _WIN32
-    if (is_systemd_active()) {
-        std::string unit = get_systemd_unit_name();
-        if (std::system(("systemctl is-active --quiet " + shell_quote(unit) + " 2>/dev/null").c_str()) == 0) {
-            return true;
-        }
-    }
-#endif
-    std::error_code ec;
-    if (fs::exists(cfg.pid_file, ec)) {
-        std::string s = trim_copy(read_file_bytes(cfg.pid_file));
-        long pid = std::atol(s.c_str());
-        if (pid > 0) {
-#ifdef _WIN32
-            HANDLE hProc = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
-            if (hProc) {
-                DWORD wait_rc = ::WaitForSingleObject(hProc, 0);
-                ::CloseHandle(hProc);
-                if (wait_rc == WAIT_TIMEOUT) return true;
-            }
-#else
-            if (::kill(static_cast<pid_t>(pid), 0) == 0) {
-                return true;
-            }
-#endif
-        }
-    }
-    std::string health = "http://127.0.0.1:" + std::to_string(cfg.bind_port) + "/health";
-    std::string body = capture_cmd("curl --fail --silent --max-time 1 " + shell_quote(health) + null_stderr_redirect());
-    return body.find("\"service\":\"lais\"") != std::string::npos;
-}
-
-bool start_lais_service(Config& cfg, const char* argv0) {
-    cfg.ensure_directories();
-    cfg.sync_seed_configs(argv0);
-    configure_wsl_memory_discipline();
-    fs::path bin_path = install_self_binary(cfg, argv0);
-    extract_embedded_engines(cfg, argv0);
-    PakeAuthManager auth(cfg);
-    auth.ensure_user_file();
-
-#ifdef _WIN32
-    if (!is_service_running(cfg)) {
-        log_info("Starting detached Windows background service on http://" +
-                 cfg.bind_host + ":" + std::to_string(cfg.bind_port) + " ...");
-        std::string log_path = cfg.logs_dir + "\\lais-daemon.log";
-        std::ostringstream cmd_line;
-        cmd_line << shell_quote(bin_path.string())
-                 << " --serve --host " << cfg.bind_host
-                 << " --port " << cfg.bind_port;
-
-        SECURITY_ATTRIBUTES sa{};
-        sa.nLength = sizeof(sa);
-        sa.bInheritHandle = TRUE;
-        HANDLE hLog = ::CreateFileA(
-            log_path.c_str(),
-            FILE_APPEND_DATA,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            &sa,
-            OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr);
-
-        STARTUPINFOA si{};
-        si.cb = sizeof(si);
-        si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-        si.wShowWindow = SW_HIDE;
-        si.hStdOutput = (hLog != INVALID_HANDLE_VALUE) ? hLog : nullptr;
-        si.hStdError  = (hLog != INVALID_HANDLE_VALUE) ? hLog : nullptr;
-        si.hStdInput  = nullptr;
-
-        PROCESS_INFORMATION pi{};
-        std::string mutable_cmd = cmd_line.str();
-        BOOL ok = ::CreateProcessA(
-            nullptr,
-            mutable_cmd.data(),
-            nullptr,
-            nullptr,
-            TRUE,
-            DETACHED_PROCESS | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
-            nullptr,
-            cfg.lais_dir.c_str(),
-            &si,
-            &pi);
-        if (hLog != INVALID_HANDLE_VALUE) ::CloseHandle(hLog);
-        if (ok) {
-            write_file_atomic(cfg.pid_file, std::to_string(pi.dwProcessId) + "\n", 0644);
-            ::CloseHandle(pi.hThread);
-            ::CloseHandle(pi.hProcess);
-        } else {
-            log_err("Failed to spawn detached Windows background process.");
-            return false;
-        }
-        for (int i = 0; i < 20; ++i) {
-            if (is_service_running(cfg)) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        }
-    }
-
-    HKEY hKey = nullptr;
-    if (::RegOpenKeyExA(HKEY_CURRENT_USER,
-                        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                        0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS) {
-        std::string autorun_cmd = "\"" + bin_path.string() + "\" ensure-daemon";
-        (void)::RegSetValueExA(
-            hKey, "LAIS", 0, REG_SZ,
-            reinterpret_cast<const BYTE*>(autorun_cmd.c_str()),
-            static_cast<DWORD>(autorun_cmd.size() + 1));
-        ::RegCloseKey(hKey);
-    }
-
-    log_ok("LAIS Windows background service is ACTIVE on http://" + cfg.bind_host + ":" +
-           std::to_string(cfg.bind_port) + " (Runs silently even if terminal is closed & auto-starts on PC boot).");
-    return true;
-#else
-    run_cmd("pkill -u $(id -u) -f '[w]sl_ai_studio' 2>/dev/null || true", true);
-
-    std::string uid_str    = std::to_string(::getuid());
-    std::string user_name  = capture_cmd("id -un");
-    std::string group_name = capture_cmd("id -gn");
-    std::string unit_name  = get_systemd_unit_name();
-
-    if (is_systemd_active() && can_run_sudo()) {
-        log_info("Registering and starting systemd service '" + unit_name + "' on " +
-                 cfg.bind_host + ":" + std::to_string(cfg.bind_port) + "...");
-        run_cmd("sudo systemctl disable --now open-webui-" + uid_str + ".service comfyui-" + uid_str +
-                ".service wsl-ai-studio-" + uid_str + ".service ollama.service 2>/dev/null || true", true);
-
-        std::ostringstream unit;
-        unit << "[Unit]\n"
-             << "Description=LAIS - Local AI Studio C++20 Multimodal Router (" << cfg.bind_host << ":" << cfg.bind_port << ")\n"
-             << "After=network-online.target\n"
-             << "Wants=network-online.target\n"
-             << "[Service]\n"
-             << "Type=simple\n"
-             << "User=" << user_name << "\n"
-             << "Group=" << group_name << "\n"
-             << "WorkingDirectory=" << cfg.lais_dir << "\n"
-             << "Environment=\"HOME=" << cfg.home_dir << "\"\n"
-             << "Environment=\"LAIS_HOME=" << cfg.lais_dir << "\"\n"
-             << "Environment=\"XDG_CACHE_HOME=" << cfg.cache_dir << "\"\n"
-             << "Environment=\"HF_HOME=" << cfg.cache_dir << "/hf\"\n"
-             << "Environment=\"MALLOC_ARENA_MAX=2\"\n"
-             << "Environment=\"MALLOC_TRIM_THRESHOLD_=65536\"\n"
-             << "Environment=\"MALLOC_MMAP_THRESHOLD_=65536\"\n"
-             << "ExecStart=\"" << bin_path.string() << "\" --serve --host " << cfg.bind_host << " --port " << cfg.bind_port << "\n"
-             << "MemoryHigh=75%\n"
-             << "MemoryMax=85%\n"
-             << "Restart=always\n"
-             << "RestartSec=3\n"
-             << "[Install]\n"
-             << "WantedBy=multi-user.target\n";
-
-        fs::path tmp_unit = fs::path(cfg.cache_dir) / "tmp" / unit_name;
-        write_file_atomic(tmp_unit, unit.str());
-        run_cmd("sudo mv -f " + shell_quote(tmp_unit.string()) + " /etc/systemd/system/" + unit_name);
-        run_cmd("sudo systemctl daemon-reload");
-        run_cmd("sudo systemctl enable --now " + unit_name);
-        run_cmd("sudo systemctl restart " + unit_name);
-    } else {
-        if (!is_service_running(cfg)) {
-            log_info("Starting LAIS background daemon on " +
-                     cfg.bind_host + ":" + std::to_string(cfg.bind_port) + "...");
-            std::string log_file = cfg.logs_dir + "/lais-daemon.log";
-            std::string cmd = "nohup " + shell_quote(bin_path.string()) +
-                              " --serve --host " + shell_quote(cfg.bind_host) +
-                              " --port " + std::to_string(cfg.bind_port) +
-                              " >>" + shell_quote(log_file) + " 2>&1 &";
-            run_cmd(cmd, true);
-            for (int i = 0; i < 15; ++i) {
-                if (is_service_running(cfg)) break;
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-        }
-    }
-
-    const char* distro_env = std::getenv("WSL_DISTRO_NAME");
-    std::string distro = (distro_env && *distro_env) ? distro_env : "";
-    std::string ps_bin = command_exists("powershell.exe") ? "powershell.exe"
-        : (fs::exists("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
-           ? "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" : "");
-
-    if (!distro.empty() && !ps_bin.empty()) {
-        log_info("Registering Windows boot/sign-in autostart keepalive supervisor for WSL2 & LAIS...");
-        std::string supervisor_ps1 =
-            "$ErrorActionPreference = 'Stop'\n"
-            "$mutex = New-Object System.Threading.Mutex($false, 'Local\\LAIS-WSL-KeepAlive')\n"
-            "$owned = $false\n"
-            "try {\n"
-            "    try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }\n"
-            "    if (-not $owned) { exit 0 }\n"
-            "    $logDir = Join-Path $env:LOCALAPPDATA 'LAIS'\n"
-            "    New-Item -ItemType Directory -Force -Path $logDir | Out-Null\n"
-            "    $log = Join-Path $logDir 'lais-wsl.log'\n"
-            "    $wsl = Join-Path $env:SystemRoot 'System32\\wsl.exe'\n"
-            "    $bootCmd = '\"" + bin_path.string() + "\" --ensure-daemon && exec /usr/bin/sleep infinity'\n"
-            "    $wslArgs = @('--distribution', '" + distro + "', '--user', '" + user_name + "', '--exec', '/bin/bash', '-lc', $bootCmd)\n"
-            "    while ($true) {\n"
-            "        try { & $wsl @wslArgs >> $log 2>&1 } catch { Add-Content -LiteralPath $log -Value $_.Exception.Message }\n"
-            "        Start-Sleep -Seconds 10\n"
-            "    }\n"
-            "} finally {\n"
-            "    if ($owned) { $mutex.ReleaseMutex() }\n"
-            "    $mutex.Dispose()\n"
-            "}\n";
-
-        write_file_atomic(fs::path(cfg.cache_dir) / "windows-keepalive.ps1", supervisor_ps1);
-        std::string sup_b64 = powershell_encoded_command(supervisor_ps1);
-
-        std::string reg_ps1 =
-            "$ErrorActionPreference = 'Stop'\n"
-            "$startup = [Environment]::GetFolderPath('Startup')\n"
-            "New-Item -ItemType Directory -Force -Path $startup | Out-Null\n"
-            "$ps = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'\n"
-            "$configDir = Join-Path $env:LOCALAPPDATA 'LAIS'\n"
-            "New-Item -ItemType Directory -Force -Path $configDir | Out-Null\n"
-            "$scriptPath = Join-Path $configDir 'lais-keepalive.ps1'\n"
-            "$sup = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + sup_b64 + "'))\n"
-            "[IO.File]::WriteAllText($scriptPath, $sup, [Text.Encoding]::UTF8)\n"
-            "$arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $scriptPath + '\"'\n"
-            "$shell = New-Object -ComObject WScript.Shell\n"
-            "$shortcut = $shell.CreateShortcut((Join-Path $startup 'LAIS-KeepAlive.lnk'))\n"
-            "$shortcut.TargetPath = $ps\n"
-            "$shortcut.Arguments = $arguments\n"
-            "$shortcut.WorkingDirectory = $env:USERPROFILE\n"
-            "$shortcut.WindowStyle = 7\n"
-            "$shortcut.Save()\n"
-            "Start-Process -FilePath $ps -ArgumentList $arguments -WindowStyle Hidden\n";
-
-        std::string reg_b64 = powershell_encoded_command(reg_ps1);
-        run_cmd(shell_quote(ps_bin) + " -NoLogo -NoProfile -NonInteractive -EncodedCommand " + shell_quote(reg_b64), true);
-    }
-
-    log_ok("LAIS service is ACTIVE on http://" + cfg.bind_host + ":" + std::to_string(cfg.bind_port) +
-           " (Persistent across WSL sessions & automatic on PC boot).");
-    return true;
-#endif
-}
-
-bool stop_lais_service(const Config& cfg) {
-#ifdef _WIN32
-    std::error_code ec;
-    if (fs::exists(cfg.pid_file, ec)) {
-        std::string s = trim_copy(read_file_bytes(cfg.pid_file));
-        long pid = std::atol(s.c_str());
-        if (pid > 0 && pid != get_current_pid()) {
-            HANDLE hProc = ::OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
-            if (hProc) {
-                ::TerminateProcess(hProc, 0);
-                ::WaitForSingleObject(hProc, 3000);
-                ::CloseHandle(hProc);
-            }
-        }
-        fs::remove(cfg.pid_file, ec);
-    }
-
-    run_cmd("taskkill /F /IM llama-server.exe /T >NUL 2>&1", true);
-    run_cmd("taskkill /F /IM sd-cli.exe /T >NUL 2>&1", true);
-    run_cmd("taskkill /F /IM ace-lm.exe /T >NUL 2>&1", true);
-    run_cmd("taskkill /F /IM ace-synth.exe /T >NUL 2>&1", true);
-
-    HKEY hKey = nullptr;
-    if (::RegOpenKeyExA(HKEY_CURRENT_USER,
-                        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                        0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS) {
-        (void)::RegDeleteValueA(hKey, "LAIS");
-        ::RegCloseKey(hKey);
-    }
-
-    purge_dram_and_pagecache(cfg.models_dir);
-    log_ok("LAIS Windows background service stopped, boot autostart disabled, and VRAM/DRAM purged.");
-    return true;
-#else
-    std::string unit_name = get_systemd_unit_name();
-    if (is_systemd_active() && can_run_sudo()) {
-        log_info("Stopping and disabling systemd service '" + unit_name + "'...");
-        run_cmd("sudo systemctl disable --now " + shell_quote(unit_name) + " 2>/dev/null || true", true);
-    }
-
-    std::error_code ec;
-    if (fs::exists(cfg.pid_file, ec)) {
-        std::string s = trim_copy(read_file_bytes(cfg.pid_file));
-        long pid = std::atol(s.c_str());
-        if (pid > 0 && pid != ::getpid()) {
-            ::kill(static_cast<pid_t>(pid), SIGTERM);
-            for (int i = 0; i < 20; ++i) {
-                if (::kill(static_cast<pid_t>(pid), 0) != 0) break;
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            }
-            if (::kill(static_cast<pid_t>(pid), 0) == 0) {
-                ::kill(static_cast<pid_t>(pid), SIGKILL);
-            }
-        }
-        fs::remove(cfg.pid_file, ec);
-    }
-
-    run_cmd("pkill -u $(id -u) -f '[l]ais --serve' 2>/dev/null || true", true);
-    run_cmd("pkill -u $(id -u) -f '[w]sl_ai_studio' 2>/dev/null || true", true);
-    run_cmd("pkill -u $(id -u) -f '[l]lama-server' 2>/dev/null || true", true);
-    run_cmd("pkill -u $(id -u) -f '[s]d-cli' 2>/dev/null || true", true);
-    run_cmd("pkill -u $(id -u) -f '[a]ce-lm' 2>/dev/null || true", true);
-    run_cmd("pkill -u $(id -u) -f '[a]ce-synth' 2>/dev/null || true", true);
-
-    std::string ps_bin = command_exists("powershell.exe") ? "powershell.exe"
-        : (fs::exists("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
-           ? "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" : "");
-    if (!ps_bin.empty()) {
-        std::string stop_ps1 =
-            "$ErrorActionPreference = 'SilentlyContinue'\n"
-            "$startup = [Environment]::GetFolderPath('Startup')\n"
-            "$lnk = Join-Path $startup 'LAIS-KeepAlive.lnk'\n"
-            "if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }\n"
-            "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*lais-keepalive.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }\n";
-        std::string stop_b64 = powershell_encoded_command(stop_ps1);
-        run_cmd(shell_quote(ps_bin) + " -NoLogo -NoProfile -NonInteractive -EncodedCommand " + shell_quote(stop_b64), true);
-    }
-
-    purge_dram_and_pagecache(cfg.models_dir);
-    log_ok("LAIS service stopped, boot autostart disabled, and VRAM/DRAM cache purged.");
-    return true;
-#endif
-}
-
 void print_models_table(Config& cfg) {
     cfg.sync_seed_configs();
     cfg.load_config_file();
@@ -1400,7 +1063,6 @@ void print_status(Config& cfg) {
     cfg.sync_seed_configs();
     cfg.load_config_file();
     MemoryStats st = query_memory_stats_sync();
-    bool running = is_service_running(cfg);
     uint64_t total_bytes = directory_size_bytes(cfg.lais_dir);
     double total_gb = static_cast<double>(total_bytes) / (1024.0 * 1024.0 * 1024.0);
 
@@ -1417,8 +1079,6 @@ void print_status(Config& cfg) {
         }
     }
 
-    PakeAuthManager auth(cfg);
-    UserVerifierRecord u = auth.load_user();
 
     std::string sfx = exe_suffix();
     bool llama_ok = fs::exists(fs::path(cfg.bin_dir) / ("llama-server" + sfx)) ||
@@ -1438,14 +1098,10 @@ void print_status(Config& cfg) {
     std::cout << "\n==============================================================================\n"
               << " LAIS (Local AI Studio) v" << LAIS_VERSION << " - System & Service Status\n"
               << "==============================================================================\n"
-              << "  Service State : " << (running ? "\033[1;32mRUNNING (Active in Background & Boot Autostart ON)\033[0m"
-                                                : "\033[1;33mSTOPPED (Run 'start' to enable background service)\033[0m") << "\n"
-              << "  LAN Endpoint  : http://" << cfg.bind_host << ":" << std::to_string(cfg.bind_port) << " (Port-Forwarding Ready)\n"
+              << "  Runtime Mode  : \033[1;32mLocal Desktop App (Zero HTTP Server, No Login Required)\033[0m\n"
               << "  Safety Mode   : " << (cfg.default_uncensored ? "UNCENSORED (Toggleable in WebUI)" : "SAFE / STANDARD (Toggleable in WebUI)") << "\n"
               << "  Unified Home  : " << cfg.lais_dir << " (" << std::fixed << std::setprecision(2) << total_gb << " GB used)\n"
               << "  JSON Configs  : " << cfg.configs_dir << " (settings.json, sources.json, models.json)\n"
-              << "  PAKE Admin ID : " << u.username << " (" << cfg.user_file << ")"
-              << (u.must_change_password ? " [Default 'admin' - change on login]" : " [Custom PAKE Verifier]") << "\n"
               << "  Saved Chats   : " << saved_chats << " session(s) in " << cfg.chats_dir << "\n"
               << "  GPU Device    : " << st.gpu_name << "\n"
               << "  GPU VRAM      : " << st.vram_used_mb << " MB used / " << st.vram_total_mb
@@ -1466,13 +1122,8 @@ void print_help() {
               << "  setup                    Configure OS memory discipline, register global 'lais',\n"
               << "                           unpack bundled engines/configs, and download all models\n"
               << "                           (both Standard/Safe and Uncensored) in models.json.\n"
-              << "  start                    Register & start LAIS background service (0.0.0.0:3000)\n"
-              << "                           and enable automatic launch on Windows PC boot.\n"
-              << "  stop                     Stop LAIS background service, unload models from VRAM,\n"
-              << "                           and disable automatic PC boot launch.\n"
-              << "  restart                  Restart the LAIS background service cleanly.\n"
               << "  status                   Display live VRAM/DRAM telemetry, service state,\n"
-              << "                           PAKE admin state, engine readiness, and ~/lais usage.\n"
+              << "                           engine readiness, and ~/lais usage.\n"
               << "  models | list            List all Standard & Uncensored models in models.json.\n"
               << "  install [target]         Download & install models ('all', 'standard', 'uncensored',\n"
               << "                           'eco', 'high', 'llm', 'coder', 'image', 'video', 'music',\n"
@@ -1481,10 +1132,8 @@ void print_help() {
               << "  update                   Pull latest commits and recompile C++ engines in ~/lais.\n"
               << "  purge                    Evict OS file cache (POSIX_FADV_DONTNEED / EmptyWorkingSet)\n"
               << "                           and trim heap arenas immediately.\n"
-              << "  reset-auth               Reset WebUI PAKE admin credentials in ~/lais/data/user.json\n"
-              << "                           back to initial default (ID: admin, Password: admin).\n"
               << "  config [key] [val]       View or modify settings in ~/lais/configs/settings.json\n"
-              << "                           (keys: port, host, tier, uncensored, idle_timeout, vram_reserve).\n"
+              << "                           (keys: tier, uncensored, idle_timeout, vram_reserve, cuda_home).\n"
               << "  history [clear]          Display or clear command history in ~/lais/history.log.\n"
               << "  logs [lines]             Show recent service & engine logs from ~/lais/logs.\n"
               << "  reset [--keep-models]    Remove service, cache, logs, outputs, data, and configs\n"
@@ -1522,21 +1171,7 @@ bool execute_command(Config& cfg, const std::vector<std::string>& tokens, const 
         print_models_table(cfg);
         return true;
     }
-    if (cmd == "reset-auth" || cmd == "passwd") {
-        PakeAuthManager auth(cfg);
-        if (auth.reset_to_default_admin()) {
-            log_ok("Reset PAKE administrator credentials in " + cfg.user_file +
-                   " back to initial default (ID: admin, Password: admin).");
-            return true;
-        }
-        log_err("Failed to reset PAKE credentials in " + cfg.user_file);
-        return false;
-    }
     if (cmd == "purge") {
-        if (is_service_running(cfg)) {
-            std::string url = "http://127.0.0.1:" + std::to_string(cfg.bind_port) + "/api/purge-memory";
-            run_cmd("curl --fail --silent -X POST " + shell_quote(url) + " >/dev/null 2>&1", true);
-        }
         std::size_t n = purge_dram_and_pagecache(cfg.models_dir);
         log_ok("Evicted OS page cache for " + std::to_string(n) + " model files and trimmed heap arenas.");
         return true;
@@ -1549,26 +1184,8 @@ bool execute_command(Config& cfg, const std::vector<std::string>& tokens, const 
         configure_wsl_memory_discipline();
         install_self_binary(cfg, argv0);
         extract_embedded_engines(cfg, argv0, true);
-        PakeAuthManager auth(cfg);
-        auth.ensure_user_file();
         if (!install_models_by_selector(cfg, "all")) return false;
-        log_ok("LAIS setup complete! All Standard & Uncensored models + bundled engines are ready in ~/lais. Type 'start' to start the background service.");
-        return true;
-    }
-    if (cmd == "start" || cmd == "enable-autostart") {
-        return start_lais_service(cfg, argv0);
-    }
-    if (cmd == "stop") {
-        return stop_lais_service(cfg);
-    }
-    if (cmd == "restart") {
-        stop_lais_service(cfg);
-        return start_lais_service(cfg, argv0);
-    }
-    if (cmd == "ensure-daemon") {
-        if (!is_service_running(cfg)) {
-            return start_lais_service(cfg, argv0);
-        }
+        log_ok("LAIS setup complete! All Standard & Uncensored models + bundled engines are ready in ~/lais. Launch LAIS to open the local desktop studio.");
         return true;
     }
     if (cmd == "install") {
@@ -1586,27 +1203,15 @@ bool execute_command(Config& cfg, const std::vector<std::string>& tokens, const 
         log_info("Updating C++ inference engines in " + cfg.engines_dir + " ...");
         cfg.load_config_file();
         bool ok = build_cpp_ai_engines(cfg, true);
-        if (ok && is_service_running(cfg)) {
-            log_info("Restarting active LAIS service to apply updated engines...");
-            stop_lais_service(cfg);
-            start_lais_service(cfg, argv0);
-        }
         return ok;
     }
     if (cmd == "reset") {
         bool keep_models = (tokens.size() >= 2 && (tokens[1] == "--keep-models" || tokens[1] == "keep-models"));
-        stop_lais_service(cfg);
         std::error_code ec;
 
         fs::remove(fs::path(cfg.home_dir) / ".local/bin/lais", ec);
         fs::remove_all(cfg.bin_dir, ec);
         remove_bashrc_lais_path(cfg);
-        if (can_run_sudo()) {
-            std::string unit_name = get_systemd_unit_name();
-            run_cmd("sudo rm -f /usr/local/bin/lais /usr/bin/lais /etc/sysctl.d/99-lais-memory.conf "
-                    "/etc/systemd/system/" + shell_quote(unit_name) + " 2>/dev/null || true", true);
-            run_cmd("sudo systemctl daemon-reload 2>/dev/null || true", true);
-        }
 
         fs::remove_all(cfg.cache_dir, ec);
         fs::remove_all(cfg.logs_dir, ec);
@@ -1633,19 +1238,13 @@ bool execute_command(Config& cfg, const std::vector<std::string>& tokens, const 
                       << read_file_bytes(cfg.config_file)
                       << "\nExternal sources file : " << cfg.sources_file
                       << "\nModels catalog file   : " << cfg.models_file
-                      << "\nPAKE user verifier    : " << cfg.user_file << "\n\n";
+                      << "\n\n";
             return true;
         }
         if (tokens.size() >= 3) {
             std::string k = to_lower_ascii(tokens[1]);
             std::string v = tokens[2];
-            if (k == "port" || k == "bind_port") {
-                int p = std::atoi(v.c_str());
-                if (p > 0 && p < 65536) cfg.bind_port = p;
-                else { log_err("Invalid port number: " + v); return false; }
-            } else if (k == "host" || k == "bind_host") {
-                cfg.bind_host = v;
-            } else if (k == "tier" || k == "default_tier") {
+            if (k == "tier" || k == "default_tier") {
                 std::string tl = to_lower_ascii(v);
                 if (tl == "auto" || tl == "high" || tl == "eco") cfg.default_tier = tl;
                 else { log_err("Tier must be 'auto', 'high', or 'eco'."); return false; }
@@ -1659,14 +1258,14 @@ bool execute_command(Config& cfg, const std::vector<std::string>& tokens, const 
             } else if (k == "cuda_home") {
                 cfg.cuda_home = v;
             } else {
-                log_err("Unknown config key '" + k + "'. Valid keys: port, host, tier, uncensored, idle_timeout, vram_reserve, cuda_home");
+                log_err("Unknown config key '" + k + "'. Valid keys: tier, uncensored, idle_timeout, vram_reserve, cuda_home");
                 return false;
             }
             cfg.save_config_file();
             log_ok("Updated " + k + " = " + v + " in " + cfg.config_file);
             return true;
         }
-        log_info("Usage: config [port|host|tier|uncensored|idle_timeout|vram_reserve|cuda_home] <value>");
+        log_info("Usage: config [tier|uncensored|idle_timeout|vram_reserve|cuda_home] <value>");
         return true;
     }
     if (cmd == "history") {

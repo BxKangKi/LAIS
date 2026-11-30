@@ -143,9 +143,11 @@ if [ "${LAIS_ONLY}" -eq 0 ] || ! command -v g++ >/dev/null 2>&1; then
         sudo DEBIAN_FRONTEND=noninteractive apt-get update
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates gnupg curl wget git build-essential cmake ninja-build pkg-config ccache \
-            zstd zip unzip ffmpeg libgomp1 libgl1 libglib2.0-0t64 libsndfile1
+            zstd zip unzip ffmpeg libgomp1 libgl1 libglib2.0-0t64 libsndfile1 libgtk-3-dev
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-14 g++-14 2>/dev/null || \
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-13 g++-13 2>/dev/null || true
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev 2>/dev/null || \
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev 2>/dev/null || true
 
         if [ -d /usr/lib/wsl/lib ]; then
             printf "/usr/lib/wsl/lib\n/usr/local/cuda/lib64\n" | sudo tee /etc/ld.so.conf.d/wsl-nvidia.conf >/dev/null
@@ -458,10 +460,25 @@ if [ -x /usr/bin/g++-14 ]; then
     CXX_COMPILER="/usr/bin/g++-14"
 fi
 
-MODULES=(common telemetry crypto_pake coordinator http_server engine_manager main line_editor)
+WEBKIT_CFLAGS=()
+WEBKIT_LIBS=()
+if pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+    read -ra WEBKIT_CFLAGS <<< "-DLAIS_HAS_WEBKITGTK=1 $(pkg-config --cflags webkit2gtk-4.1)"
+    read -ra WEBKIT_LIBS <<< "$(pkg-config --libs webkit2gtk-4.1)"
+    echo -e "\033[1;32m  ->\033[0m Detected WebKitGTK 4.1 (Ubuntu native local desktop UI enabled)"
+elif pkg-config --exists webkit2gtk-4.0 2>/dev/null; then
+    read -ra WEBKIT_CFLAGS <<< "-DLAIS_HAS_WEBKITGTK=1 $(pkg-config --cflags webkit2gtk-4.0)"
+    read -ra WEBKIT_LIBS <<< "$(pkg-config --libs webkit2gtk-4.0)"
+    echo -e "\033[1;32m  ->\033[0m Detected WebKitGTK 4.0 (Ubuntu native local desktop UI enabled)"
+else
+    echo -e "\033[1;33m  ->\033[0m WebKitGTK dev headers not found; building CLI mode (install libwebkit2gtk-4.1-dev for desktop window)."
+fi
+
+MODULES=(common telemetry crypto_pake coordinator local_bridge engine_manager linux_desktop main line_editor)
 for mod in "${MODULES[@]}"; do
     "${CXX_COMPILER}" -std=c++20 -O3 -DNDEBUG -fno-plt \
         -Wall -Wextra -Wno-unused-result -Wno-restrict -I"${SCRIPT_DIR}/src" -pthread \
+        "${WEBKIT_CFLAGS[@]}" \
         -c "${SCRIPT_DIR}/src/${mod}.cpp" -o "${OBJ_DIR}/${mod}.o" &
 done
 wait
@@ -471,7 +488,7 @@ for mod in "${MODULES[@]}"; do
     OBJ_FILES+=("${OBJ_DIR}/${mod}.o")
 done
 
-"${CXX_COMPILER}" -std=c++20 -O3 -DNDEBUG -pthread "${OBJ_FILES[@]}" -o "${RAW_BIN}"
+"${CXX_COMPILER}" -std=c++20 -O3 -DNDEBUG -pthread "${OBJ_FILES[@]}" "${WEBKIT_LIBS[@]}" -o "${RAW_BIN}"
 strip -s "${RAW_BIN}" 2>/dev/null || true
 chmod 0755 "${RAW_BIN}"
 
@@ -618,7 +635,7 @@ with zipfile.ZipFile(backup_zip, "w", compression=zipfile.ZIP_DEFLATED, compress
 
     for src_file in [
         "common.hpp", "common.cpp", "crypto_pake.hpp", "crypto_pake.cpp",
-        "telemetry.cpp", "coordinator.cpp", "webui.hpp", "http_server.cpp",
+        "telemetry.cpp", "coordinator.cpp", "webui.hpp", "local_bridge.hpp", "local_bridge.cpp", "win_desktop.hpp", "win_desktop.cpp", "linux_desktop.hpp", "linux_desktop.cpp",
         "engine_manager.cpp", "main.cpp", "line_editor.cpp", "line_editor.hpp"
     ]:
         sp = script_dir / "src" / src_file

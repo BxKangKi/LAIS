@@ -1,27 +1,24 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.7.0 - Embedded SPA WebUI
-// Features:
-//   - Dynamic Content Filter Toggle: Safe Mode (검열 적용, Standard Models) <->
-//     Uncensored Mode (검열 해제, Abliterated Models) with Cookie Persistence
-//   - Dark Mode / White (Light) Mode with Browser Cookie Persistence
-//   - Router-Style Single-Admin PAKE Login, Mandatory Initial Password Change,
-//     Auto-Login Cookie, and Account/Theme Settings Modal
-//   - Collapsible Muted Thinking Process (<details> hidden by default) +
-//     Prominent Final Output (Zero raw <think> or HTML tags)
-//   - Conversation Branching (Branch Here / Edit & Branch) + Copy Prompt/Result
-//   - Drag-and-Drop File Attachment & Direct Output Download Links
+// LAIS (Local AI Studio) v3.8.0 - Embedded Local Studio WebUI (Chunked for MSVC)
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
 
+#include <string>
+#include <string_view>
+
 namespace lais {
 
-inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
+inline const std::string& get_webui_html() {
+    static const std::string html = []() {
+        static constexpr std::string_view kChunks[] = {
+            R"LAIS_HTML(<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LAIS - Local AI Studio (C++20 Multimodal Router)</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%230d1220' stroke='%2338bdf8' stroke-width='3'/%3E%3Crect x='18' y='14' width='10' height='35' rx='3' fill='%2338bdf8'/%3E%3Crect x='18' y='39' width='30' height='10' rx='3' fill='%236366f1'/%3E%3Cpolygon points='43,14 51,22 43,30 35,22' fill='%2322d3ee'/%3E%3C/svg%3E">
+<title>LAIS</title>
 <style>
   :root, html[data-theme="dark"] {
     --bg: #0b0f19;
@@ -240,7 +237,8 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
   .form-field input { width: 100%; padding: 8px 10px; font-size: 0.9rem; }
   .notice-box {
     padding: 9px 12px; border-radius: 7px; font-size: 0.8rem; line-height: 1.45;
-    background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warn);
+)LAIS_HTML",
+            R"LAIS_HTML(    background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warn);
   }
   .err-box {
     display: none; padding: 8px 11px; border-radius: 6px; font-size: 0.8rem;
@@ -250,6 +248,26 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
     display: none; padding: 8px 11px; border-radius: 6px; font-size: 0.8rem;
     background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: var(--eco);
   }
+
+  .models-card { max-width: 820px; width: 94vw; max-height: 86vh; display: flex; flex-direction: column; gap: 10px; }
+  .model-summary-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--panel-alt); border: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); }
+  .model-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .model-chip { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; border: 1px solid var(--border); background: var(--panel-alt); color: var(--text); cursor: pointer; }
+  .model-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .model-dl-banner { display: none; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.4); font-size: 0.82rem; }
+  .model-dl-banner.active { display: flex; }
+  .model-dl-bar-bg { height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
+  .model-dl-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #6366f1); transition: width 0.25s ease; }
+  .model-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; max-height: 52vh; }
+  .model-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel-alt); border: 1px solid var(--border); }
+  .model-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+  .model-title { font-weight: 600; font-size: 0.88rem; color: var(--text-strong); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .model-meta { font-size: 0.77rem; color: var(--muted); word-break: break-all; }
+  .model-tag { font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+  .model-tag.ok { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
+  .model-tag.unc { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
+  .model-tag.std { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8; }
+  .model-actions { display: flex; gap: 6px; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -258,40 +276,13 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
   <div style="font-size:0.9rem;color:#cbd5e1;font-weight:400;"><span data-i18n="drop.help">Attach images for visual analysis or text/code files as prompt context.</span></div>
 </div>
 
-<!-- Router-Style PAKE Login Modal -->
-<div class="modal-backdrop" id="loginModal">
-  <div class="modal-card">
-    <div style="align-self:flex-end;"><select class="ui-language-select" aria-label="Interface language" data-i18n-aria-label="language.label" onchange="changeUiLanguage(this.value)"><option value="en-us">English</option><option value="ko-kr">한국어</option></select></div>
-    <h2><span data-i18n="auth.title">🔒 Sign in to LAIS</span></h2>
-    <div class="modal-sub"><span data-i18n="auth.description">Sign in with your administrator account. Your password is not sent in plaintext or stored in the browser.</span></div>
-    <div class="notice-box" id="defaultCredNotice" style="display:none;" data-i18n="auth.default_notice">Initial ID: admin / password: admin. Set new credentials after signing in.</div>
-    <div class="err-box" id="loginErr"></div>
-    <div class="form-field">
-      <label for="loginUser"><span data-i18n="auth.user">Administrator ID</span></label>
-      <input type="text" id="loginUser" value="admin" autocomplete="username">
-    </div>
-    <div class="form-field">
-      <label for="loginPass"><span data-i18n="auth.password">Password</span></label>
-      <input type="password" id="loginPass" placeholder="Enter your password" data-i18n-placeholder="auth.password_placeholder" autocomplete="current-password">
-    </div>
-    <label class="toggle" style="font-size:0.83rem;">
-      <input type="checkbox" id="loginAuto" checked>
-      <span><span data-i18n="auth.remember">Keep me signed in on this browser (30 days)</span></span>
-    </label>
-    <button class="primary" onclick="performPakeLogin()" style="padding:9px 14px;font-size:0.9rem;"><span data-i18n="auth.sign_in">Sign in</span></button>
-  </div>
-</div>
-
-<!-- Browser Settings & Admin Credential Management Modal -->
+<!-- Settings Modal (Local-Only, No Login) -->
 <div class="modal-backdrop" id="settingsModal">
-  <div class="modal-card" style="max-width:470px;">
+  <div class="modal-card" style="max-width:440px;">
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h2 id="settingsModalTitle"><span data-i18n="settings.title"><span data-i18n="settings.open">⚙️ Settings</span></span></h2>
+      <h2 id="settingsModalTitle"><span data-i18n="settings.title">⚙️ Settings</span></h2>
       <button class="secondary" id="settingsCloseBtn" onclick="closeSettingsModal()" style="padding:3px 9px;">✕</button>
     </div>
-    <div class="notice-box" id="mustChangeBanner" style="display:none;" data-i18n="settings.change_required">You signed in with the initial account. Set your new administrator ID and password.</div>
-    <div class="err-box" id="settingsErr"></div>
-    <div class="ok-box" id="settingsOk"></div>
 
     <div class="form-field">
       <label><span data-i18n="settings.theme">Appearance</span></label>
@@ -308,37 +299,57 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
         <button type="button" class="secondary" style="flex:1;" onclick="setUncensoredMode(true)"><span data-i18n="mode.uncensored">🔓 Uncensored</span></button>
       </div>
     </div>
+  </div>
+</div>
 
-    <hr style="border:none;border-top:1px solid var(--border);margin:2px 0;">
-    <div style="font-weight:700;font-size:0.88rem;color:var(--text-strong);"><span data-i18n="settings.account">Change administrator credentials</span></div>
-
-    <div class="form-field">
-      <label for="curAdminPass"><span data-i18n="settings.current_password">Current password</span></label>
-      <input type="password" id="curAdminPass" placeholder="Current password (initial default: admin)" data-i18n-placeholder="settings.current_placeholder">
-    </div>
-    <div class="form-field">
-      <label for="newAdminUser"><span data-i18n="settings.new_user">New administrator ID</span></label>
-      <input type="text" id="newAdminUser" placeholder="New administrator ID" data-i18n-placeholder="settings.user_placeholder">
-    </div>
-    <div class="form-field">
-      <label for="newAdminPass"><span data-i18n="settings.new_password">New password</span></label>
-      <input type="password" id="newAdminPass" placeholder="Enter a new password" data-i18n-placeholder="settings.new_password_placeholder">
-    </div>
-    <div class="form-field">
-      <label for="newAdminPassConfirm"><span data-i18n="settings.confirm_password">Confirm new password</span></label>
-      <input type="password" id="newAdminPassConfirm" placeholder="Enter the new password again" data-i18n-placeholder="settings.confirm_placeholder">
+<!-- Model Manager & Downloader Modal -->
+<div class="modal-backdrop" id="modelsModal">
+  <div class="modal-card models-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+      <h2><span data-i18n="models.title">📦 Model Manager</span></h2>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="secondary" onclick="openModelsFolder()" style="padding:4px 10px;font-size:0.8rem;"><span data-i18n="models.open_folder">📂 Open folder</span></button>
+        <button type="button" class="secondary" onclick="refreshModelsCatalog()" style="padding:4px 10px;font-size:0.8rem;"><span data-i18n="models.refresh">↻ Refresh</span></button>
+        <button type="button" class="secondary" onclick="closeModelsModal()" style="padding:3px 9px;">✕</button>
+      </div>
     </div>
 
-    <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px;">
-      <button type="button" class="danger" onclick="performLogout()"><span data-i18n="auth.sign_out">Sign out</span></button>
-      <button type="button" class="primary" onclick="updateAdminCredentials()" style="flex:1;"><span data-i18n="settings.save">Save credentials</span></button>
+    <div class="model-summary-bar">
+      <span id="modelsSummaryText">Loading catalog...</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="primary" onclick="startModelInstall('eco')" style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_eco">⬇ Install Eco Pack</span></button>
+        <button type="button" class="secondary" onclick="startModelInstall('standard')" style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_std">⬇ Install Standard</span></button>
+      </div>
     </div>
+
+    <div class="model-dl-banner" id="modelDownloadBanner">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong id="modelDlTitle">Downloading...</strong>
+        <button type="button" class="danger" onclick="cancelModelInstall()" style="padding:3px 9px;font-size:0.76rem;"><span data-i18n="models.cancel">■ Cancel</span></button>
+      </div>
+      <div class="model-dl-bar-bg"><div class="model-dl-bar-fill" id="modelDlBar"></div></div>
+      <div id="modelDlMeta" style="font-size:0.76rem;color:var(--muted);"></div>
+    </div>
+
+    <div class="model-filters" id="modelFilterBar">
+      <button type="button" class="model-chip active" data-filter="all" onclick="setModelFilter('all')">All</button>
+      <button type="button" class="model-chip" data-filter="installed" onclick="setModelFilter('installed')">Installed</button>
+      <button type="button" class="model-chip" data-filter="llm" onclick="setModelFilter('llm')">Chat / LLM</button>
+      <button type="button" class="model-chip" data-filter="coder" onclick="setModelFilter('coder')">Coder</button>
+      <button type="button" class="model-chip" data-filter="image" onclick="setModelFilter('image')">Image</button>
+      <button type="button" class="model-chip" data-filter="video" onclick="setModelFilter('video')">Video</button>
+      <button type="button" class="model-chip" data-filter="music" onclick="setModelFilter('music')">Music</button>
+      <button type="button" class="model-chip" data-filter="standard" onclick="setModelFilter('standard')">Standard</button>
+      <button type="button" class="model-chip" data-filter="uncensored" onclick="setModelFilter('uncensored')">Uncensored</button>
+    </div>
+
+    <div class="model-list" id="modelsList"></div>
   </div>
 </div>
 
 <header>
   <div class="brand">
-    <span>LAIS v3.7 • Local AI Studio</span>
+    <svg width="20" height="20" viewBox="0 0 64 64" style="vertical-align:middle;margin-right:6px;"><rect x="4" y="4" width="56" height="56" rx="14" fill="#0d1220" stroke="#38bdf8" stroke-width="3"/><rect x="18" y="14" width="10" height="35" rx="3" fill="#38bdf8"/><rect x="18" y="39" width="30" height="10" rx="3" fill="#6366f1"/><polygon points="43,14 51,22 43,30 35,22" fill="#22d3ee"/></svg><span>LAIS v3.8 • Local AI Studio</span>
     <span class="badge" id="activeModelBadge"><span data-i18n="status.idle">Idle</span></span>
   </div>
   <div class="meters">
@@ -352,7 +363,8 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
       <div class="bar-bg"><div class="bar-fill" id="dramBar" style="width:10%"></div></div>
     </div>
     <button class="secondary" id="themeBtn" onclick="toggleTheme()" title="Switch light / dark appearance" data-i18n-title="theme.toggle"><span data-i18n="theme.light">☀️ Light</span></button>
-    <button class="secondary" onclick="openSettingsModal(false)" title="Open settings" data-i18n-title="settings.tooltip"><span data-i18n="settings.open">⚙️ Settings</span></button>
+    <button class="secondary" id="modelsBtn" onclick="openModelsModal()" title="Manage & download local AI models" data-i18n-title="models.tooltip"><span data-i18n="models.open">📦 Models</span></button>
+    <button class="secondary" onclick="openSettingsModal()" title="Open settings" data-i18n-title="settings.tooltip"><span data-i18n="settings.open">⚙️ Settings</span></button>
     <button class="danger" onclick="purgeMemory()"><span data-i18n="memory.release">Release memory</span></button>
   </div>
 </header>
@@ -382,7 +394,8 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
     <select id="tierSelect">
       <option value="auto" data-i18n="tier.auto">Auto (quality within available VRAM)</option>
       <option value="high" data-i18n="tier.high">High (Eco fallback if needed)</option>
-      <option value="eco" data-i18n="tier.eco">Eco (lower VRAM use)</option>
+)LAIS_HTML",
+            R"LAIS_HTML(      <option value="eco" data-i18n="tier.eco">Eco (lower VRAM use)</option>
     </select>
   </label>
 
@@ -423,8 +436,62 @@ inline constexpr const char* WEBUI_HTML = R"HTML(<!DOCTYPE html>
   </div>
 </div>
 
-<script>// Language bundles affect interface strings only; never mutate model prompts or messages.
-const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","auth.title":"🔒 Sign in to LAIS","auth.description":"Sign in with your administrator account. Your password is not sent in plaintext or stored in the browser.","auth.user":"Administrator ID","auth.password":"Password","auth.remember":"Keep me signed in on this browser (30 days)","auth.sign_in":"Sign in","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","settings.account":"Change administrator credentials","settings.current_password":"Current password","settings.new_user":"New administrator ID","settings.new_password":"New password","settings.confirm_password":"Confirm new password","auth.sign_out":"Sign out","settings.save":"Save credentials","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","auth.default_notice":"Initial ID: admin / password: admin. Set new credentials after signing in.","settings.change_required":"You signed in with the initial account. Set your new administrator ID and password.","auth.password_placeholder":"Enter your password","settings.current_placeholder":"Current password (initial default: admin)","settings.user_placeholder":"New administrator ID","settings.new_password_placeholder":"Enter a new password","settings.confirm_placeholder":"Enter the new password again","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","auth.enter_credentials":"Enter both administrator ID and password.","auth.init_failed":"Could not initialize sign-in.","auth.invalid":"Invalid credentials.","auth.error":"Sign-in failed: {error}","settings.fill_fields":"Enter the current password, new administrator ID and new password.","settings.password_mismatch":"The new passwords do not match.","settings.change_default":"Choose a password different from the initial default.","settings.challenge_failed":"Could not verify the current account.","settings.update_failed":"Could not update the credentials.","settings.updated":"Administrator credentials saved.","settings.error":"Could not save: {error}","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again."};
+<script>
+// In-process native IPC bridge (Windows WebView2 & Ubuntu WebKitGTK) — zero HTTP server.
+(function() {
+  const hasWinBridge = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  const hasGtkBridge = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lais);
+  if (!hasWinBridge && !hasGtkBridge) return;
+
+  const pending = new Map();
+  let nextId = 1;
+
+  window.__laisOnBridgeResponse = function(msg) {
+    if (typeof msg === 'string') {
+      try { msg = JSON.parse(msg); } catch { return; }
+    }
+    if (!msg || !pending.has(msg.id)) return;
+    const entry = pending.get(msg.id);
+    pending.delete(msg.id);
+    const status = msg.status || 200;
+    const bodyText = typeof msg.body === 'string' ? msg.body : JSON.stringify(msg.body ?? {});
+    entry.resolve({
+      ok: status >= 200 && status < 300,
+      status: status,
+      headers: { get: (k) => k && k.toLowerCase() === 'content-type' ? (msg.content_type || 'application/json') : null },
+      text: async () => bodyText,
+      json: async () => JSON.parse(bodyText || '{}')
+    });
+  };
+
+  if (hasWinBridge) {
+    window.chrome.webview.addEventListener('message', (ev) => window.__laisOnBridgeResponse(ev.data));
+  }
+
+  const origFetch = window.fetch ? window.fetch.bind(window) : null;
+  window.fetch = function(input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    let path = url;
+    try {
+      const u = new URL(url, window.location.href);
+      path = u.pathname + u.search;
+    } catch {}
+    if (path.startsWith('/api/') || path.startsWith('/v1/') || path === '/health') {
+      const id = String(nextId++);
+      const method = (init && init.method ? init.method : 'GET').toUpperCase();
+      const body = (init && typeof init.body === 'string') ? init.body : '';
+      const payload = JSON.stringify({ id, method, path, body });
+      return new Promise((resolve) => {
+        pending.set(id, { resolve });
+        if (hasWinBridge) window.chrome.webview.postMessage(payload);
+        else window.webkit.messageHandlers.lais.postMessage(payload);
+      });
+    }
+    return origFetch ? origFetch(input, init) : Promise.reject(new Error('Unsupported fetch target'));
+  };
+})();
+// Language bundles affect interface strings only; never mutate model prompts or messages.
+const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again.","models.open":"📦 Models","models.tooltip":"Download and manage local AI models","models.title":"📦 Model Manager","models.open_folder":"📂 Open folder","models.refresh":"↻ Refresh","models.install_eco":"⬇ Install Eco Pack","models.install_std":"⬇ Install Standard","models.cancel":"■ Cancel","models.download":"⬇ Download","models.delete":"🗑 Delete","models.installed":"Installed","models.not_installed":"Not installed","models.downloading":"Downloading…","models.summary":"{installed} / {total} installed · {disk} GB on disk","models.confirm_delete":"Delete installed model '{name}' from disk?"};
 const GENERATION_UI_KO = {"prompt.stop":"■ 생성 중지","prompt.stopping":"중지 중…","prompt.stop_tooltip":"현재 생성 작업 중지","request.stopping":"생성 작업을 중지하고 있습니다…","request.stopped":"생성을 중지했습니다.","request.stop_failed":"생성 중지 실패: {error}. 다시 시도해 주세요."};
 let uiStrings = {...FALLBACK_UI_EN};
 let currentUiLanguage = 'en-us';
@@ -498,7 +565,8 @@ function getCookie(name) {
   const parts = document.cookie.split(';');
   for (let p of parts) {
     p = p.trim();
-    if (p.indexOf(eq) === 0) return decodeURIComponent(p.substring(eq.length));
+)LAIS_HTML",
+            R"LAIS_HTML(    if (p.indexOf(eq) === 0) return decodeURIComponent(p.substring(eq.length));
   }
   return "";
 }
@@ -544,364 +612,215 @@ function onUncensoredCheckboxChange() {
 })();
 
 // ==============================================================================
-// 2. Pure-JS SHA-256 / HMAC-SHA256 / PBKDF2-HMAC-SHA256 for LAN + Localhost PAKE
+// 2. Settings & Model Manager Workflow (Local-Only, No Login)
 // ==============================================================================
-const SHA256_K = new Uint32Array([
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-]);
-
-function utf8ToBytes(str) {
-  return new TextEncoder().encode(str);
-}
-
-function bytesToHex(bytes) {
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) {
-    s += bytes[i].toString(16).padStart(2, '0');
-  }
-  return s;
-}
-
-function randomHex(numBytes) {
-  const b = new Uint8Array(numBytes);
-  if (window.crypto && window.crypto.getRandomValues) {
-    window.crypto.getRandomValues(b);
-  } else {
-    for (let i = 0; i < numBytes; i++) b[i] = Math.floor(Math.random() * 256);
-  }
-  return bytesToHex(b);
-}
-
-function rotr32(x, n) {
-  return (x >>> n) | (x << (32 - n));
-}
-
-function sha256Bytes(msgBytes) {
-  const len = msgBytes.length;
-  const bitLenHi = Math.floor((len * 8) / 0x100000000);
-  const bitLenLo = (len * 8) >>> 0;
-  const padLen = ((len + 9 + 63) & ~63);
-  const buf = new Uint8Array(padLen);
-  buf.set(msgBytes);
-  buf[len] = 0x80;
-  const view = new DataView(buf.buffer);
-  view.setUint32(padLen - 8, bitLenHi, false);
-  view.setUint32(padLen - 4, bitLenLo, false);
-
-  let H0 = 0x6a09e667, H1 = 0xbb67ae85, H2 = 0x3c6ef372, H3 = 0xa54ff53a;
-  let H4 = 0x510e527f, H5 = 0x9b05688c, H6 = 0x1f83d9ab, H7 = 0x5be0cd19;
-  const W = new Uint32Array(64);
-
-  for (let offset = 0; offset < padLen; offset += 64) {
-    for (let i = 0; i < 16; i++) {
-      W[i] = view.getUint32(offset + i * 4, false);
-    }
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr32(W[i - 15], 7) ^ rotr32(W[i - 15], 18) ^ (W[i - 15] >>> 3);
-      const s1 = rotr32(W[i - 2], 17) ^ rotr32(W[i - 2], 19) ^ (W[i - 2] >>> 10);
-      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
-    }
-    let a = H0, b = H1, c = H2, d = H3, e = H4, f = H5, g = H6, h = H7;
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
-      const ch = (e & f) ^ ((~e) & g);
-      const t1 = (h + S1 + ch + SHA256_K[i] + W[i]) >>> 0;
-      const S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const t2 = (S0 + maj) >>> 0;
-      h = g; g = f; f = e; e = (d + t1) >>> 0;
-      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
-    }
-    H0 = (H0 + a) >>> 0; H1 = (H1 + b) >>> 0; H2 = (H2 + c) >>> 0; H3 = (H3 + d) >>> 0;
-    H4 = (H4 + e) >>> 0; H5 = (H5 + f) >>> 0; H6 = (H6 + g) >>> 0; H7 = (H7 + h) >>> 0;
-  }
-
-  const out = new Uint8Array(32);
-  const outView = new DataView(out.buffer);
-  outView.setUint32(0, H0, false); outView.setUint32(4, H1, false);
-  outView.setUint32(8, H2, false); outView.setUint32(12, H3, false);
-  outView.setUint32(16, H4, false); outView.setUint32(20, H5, false);
-  outView.setUint32(24, H6, false); outView.setUint32(28, H7, false);
-  return out;
-}
-
-function hmacSha256Bytes(keyBytes, msgBytes) {
-  let k = keyBytes;
-  if (k.length > 64) k = sha256Bytes(k);
-  const kPad = new Uint8Array(64);
-  kPad.set(k);
-  const iPad = new Uint8Array(64 + msgBytes.length);
-  const oPad = new Uint8Array(64 + 32);
-  for (let i = 0; i < 64; i++) {
-    iPad[i] = kPad[i] ^ 0x36;
-    oPad[i] = kPad[i] ^ 0x5c;
-  }
-  iPad.set(msgBytes, 64);
-  const inner = sha256Bytes(iPad);
-  oPad.set(inner, 64);
-  return sha256Bytes(oPad);
-}
-
-function pbkdf2HmacSha256Bytes(passwordStr, saltHexStr, iterations) {
-  const passBytes = utf8ToBytes(passwordStr);
-  const saltBytes = utf8ToBytes(saltHexStr);
-  const saltBlock = new Uint8Array(saltBytes.length + 4);
-  saltBlock.set(saltBytes);
-  saltBlock[saltBytes.length + 3] = 1;
-
-  let u = hmacSha256Bytes(passBytes, saltBlock);
-  const t = new Uint8Array(u);
-  for (let i = 1; i < iterations; i++) {
-    u = hmacSha256Bytes(passBytes, u);
-    for (let b = 0; b < 32; b++) t[b] ^= u[b];
-  }
-  return t;
-}
-
-function computeClientPakeProof(username, password, saltHex, iterations, clientNonce, serverNonce) {
-  const saltedPass = pbkdf2HmacSha256Bytes(password, saltHex, iterations);
-  const clientKey = hmacSha256Bytes(saltedPass, utf8ToBytes("LAIS-PAKE-Client-Key"));
-  const storedKey = sha256Bytes(clientKey);
-  const serverKey = hmacSha256Bytes(saltedPass, utf8ToBytes("LAIS-PAKE-Server-Key"));
-  const authMsg = utf8ToBytes(`${username}:${saltHex}:${clientNonce}:${serverNonce}`);
-  const clientSig = hmacSha256Bytes(storedKey, authMsg);
-  const proof = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) proof[i] = clientKey[i] ^ clientSig[i];
-  const expectedServerSig = bytesToHex(hmacSha256Bytes(serverKey, authMsg));
-  return {
-    clientProofHex: bytesToHex(proof),
-    expectedServerSigHex: expectedServerSig
-  };
-}
-
-function computeNewPakeVerifier(newPassword, newSaltHex, iterations) {
-  const saltedPass = pbkdf2HmacSha256Bytes(newPassword, newSaltHex, iterations);
-  const clientKey = hmacSha256Bytes(saltedPass, utf8ToBytes("LAIS-PAKE-Client-Key"));
-  const storedKey = sha256Bytes(clientKey);
-  const serverKey = hmacSha256Bytes(saltedPass, utf8ToBytes("LAIS-PAKE-Server-Key"));
-  return {
-    storedKeyHex: bytesToHex(storedKey),
-    serverKeyHex: bytesToHex(serverKey)
-  };
-}
-
-// ==============================================================================
-// 3. Authentication & Settings Modal Workflow
-// ==============================================================================
-let currentAdminUser = "admin";
-let forcedPasswordChange = false;
-
-async function checkAuthStatus() {
-  try {
-    const r = await fetch('/api/auth/status');
-    const d = await r.json();
-    currentAdminUser = d.username || "admin";
-    const notice = document.getElementById('defaultCredNotice');
-    if (notice) notice.style.display = d.must_change_password ? 'block' : 'none';
-
-    if (!d.authenticated) {
-      document.getElementById('loginUser').value = currentAdminUser;
-      document.getElementById('loginModal').classList.add('active');
-      return false;
-    }
-    document.getElementById('loginModal').classList.remove('active');
-    if (d.must_change_password) {
-      openSettingsModal(true);
-    }
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-async function performPakeLogin() {
-  const errEl = document.getElementById('loginErr');
-  errEl.style.display = 'none';
-  const username = document.getElementById('loginUser').value.trim();
-  const password = document.getElementById('loginPass').value;
-  const autoLogin = document.getElementById('loginAuto').checked;
-
-  if (!username || !password) {
-    errEl.textContent = tUi('auth.enter_credentials');
-    errEl.style.display = 'block';
-    return;
-  }
-
-  try {
-    const clientNonce = randomHex(24);
-    const initResp = await fetch('/api/auth/pake-init', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, client_nonce: clientNonce })
-    });
-    const initData = await initResp.json();
-    if (!initData.ok) {
-      errEl.textContent = initData.error || tUi('auth.init_failed');
-      errEl.style.display = 'block';
-      return;
-    }
-
-    const pake = computeClientPakeProof(
-      username,
-      password,
-      initData.salt_hex,
-      initData.iterations,
-      clientNonce,
-      initData.server_nonce
-    );
-
-    const verResp = await fetch('/api/auth/pake-verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        challenge_id: initData.challenge_id,
-        username,
-        client_proof: pake.clientProofHex,
-        auto_login: autoLogin
-      })
-    });
-    const verData = await verResp.json();
-    if (!verData.ok) {
-      errEl.textContent = verData.error || tUi('auth.invalid');
-      errEl.style.display = 'block';
-      return;
-    }
-
-    currentAdminUser = verData.username || username;
-    document.getElementById('loginPass').value = "";
-    document.getElementById('loginModal').classList.remove('active');
-
-    if (verData.must_change_password) {
-      document.getElementById('curAdminPass').value = password;
-      openSettingsModal(true);
-    }
-    await loadChatList();
-    await refreshStats();
-  } catch (e) {
-    errEl.textContent = tUi('auth.error', {error: String(e)});
-    errEl.style.display = 'block';
-  }
-}
-
-document.getElementById('loginPass').addEventListener('keydown', function(e) {
-  if (e.key === 'Enter') { e.preventDefault(); performPakeLogin(); }
-});
-
-function openSettingsModal(forceChange) {
-  forcedPasswordChange = !!forceChange;
-  document.getElementById('settingsErr').style.display = 'none';
-  document.getElementById('settingsOk').style.display = 'none';
-  document.getElementById('mustChangeBanner').style.display = forcedPasswordChange ? 'block' : 'none';
-  document.getElementById('settingsCloseBtn').style.display = forcedPasswordChange ? 'none' : 'inline-block';
-  document.getElementById('newAdminUser').value = currentAdminUser;
+function openSettingsModal() {
   document.getElementById('settingsModal').classList.add('active');
 }
 
 function closeSettingsModal() {
-  if (forcedPasswordChange) return;
   document.getElementById('settingsModal').classList.remove('active');
 }
 
-async function updateAdminCredentials() {
-  const errEl = document.getElementById('settingsErr');
-  const okEl = document.getElementById('settingsOk');
-  errEl.style.display = 'none';
-  okEl.style.display = 'none';
+let cachedModelsData = null;
+let currentModelFilter = 'all';
+let modelsPollTimer = null;
 
-  const curPass = document.getElementById('curAdminPass').value;
-  const newUser = document.getElementById('newAdminUser').value.trim();
-  const newPass = document.getElementById('newAdminPass').value;
-  const confirmPass = document.getElementById('newAdminPassConfirm').value;
+function openModelsModal() {
+  document.getElementById('modelsModal').classList.add('active');
+  refreshModelsCatalog();
+  if (!modelsPollTimer) {
+    modelsPollTimer = setInterval(refreshModelsCatalog, 1500);
+  }
+}
 
-  if (!curPass || !newUser || !newPass) {
-    errEl.textContent = tUi('settings.fill_fields');
-    errEl.style.display = 'block';
-    return;
+function closeModelsModal() {
+  document.getElementById('modelsModal').classList.remove('active');
+  if (modelsPollTimer && !(cachedModelsData && cachedModelsData.active_download && cachedModelsData.active_download.running)) {
+    clearInterval(modelsPollTimer);
+    modelsPollTimer = null;
   }
-  if (newPass !== confirmPass) {
-    errEl.textContent = tUi('settings.password_mismatch');
-    errEl.style.display = 'block';
-    return;
-  }
-  if (forcedPasswordChange && newUser === 'admin' && newPass === 'admin') {
-    errEl.textContent = tUi('settings.change_default');
-    errEl.style.display = 'block';
-    return;
-  }
+}
 
+function setModelFilter(filter) {
+  currentModelFilter = filter;
+  document.querySelectorAll('#modelFilterBar .model-chip').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === filter);
+  });
+  renderModelsList();
+}
+
+async function refreshModelsCatalog() {
   try {
-    const clientNonce = randomHex(24);
-    const initResp = await fetch('/api/auth/pake-init', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: currentAdminUser, client_nonce: clientNonce })
+    const r = await fetch('/api/models');
+    if (!r.ok) return;
+    cachedModelsData = await r.json();
+    renderModelsList();
+    const modalOpen = document.getElementById('modelsModal').classList.contains('active');
+    const dlRunning = cachedModelsData.active_download && cachedModelsData.active_download.running;
+    if (!modalOpen && !dlRunning && modelsPollTimer) {
+      clearInterval(modelsPollTimer);
+      modelsPollTimer = null;
+    }
+  } catch (e) {}
+}
+
+function renderModelsList() {
+  if (!cachedModelsData) return;
+  const d = cachedModelsData;
+  const sumEl = document.getElementById('modelsSummaryText');
+  if (sumEl) {
+    sumEl.textContent = tUi('models.summary', {
+      installed: String(d.installed_count || 0),
+      total: String(d.total_count || 0),
+      disk: Number(d.disk_used_gb || 0).toFixed(2)
     });
-    const initData = await initResp.json();
-    if (!initData.ok) {
-      errEl.textContent = initData.error || tUi('settings.challenge_failed');
-      errEl.style.display = 'block';
-      return;
+  }
+
+  const dl = d.active_download || {};
+  const banner = document.getElementById('modelDownloadBanner');
+  if (banner) {
+    if (dl.running) {
+      banner.classList.add('active');
+      document.getElementById('modelDlTitle').textContent =
+        `${tUi('models.downloading')} ${dl.current_key || dl.selector || ''} (${dl.completed_files || 0}/${dl.total_files || 1})`;
+      const pct = Math.max(2, Math.min(100, Number(dl.progress_pct || 0)));
+      document.getElementById('modelDlBar').style.width = pct + '%';
+      const dlMb = Number(dl.downloaded_mb || 0).toFixed(0);
+      const expMb = Number(dl.expected_mb || 0).toFixed(0);
+      document.getElementById('modelDlMeta').textContent =
+        `${dl.current_filename || ''} · ${dlMb} MB / ~${expMb} MB (${pct}%)`;
+    } else {
+      banner.classList.remove('active');
+    }
+  }
+
+  const listEl = document.getElementById('modelsList');
+  if (!listEl) return;
+  const items = (d.models || []).filter(m => {
+    if (currentModelFilter === 'all') return true;
+    if (currentModelFilter === 'installed') return !!m.installed;
+    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored') return m.safety === currentModelFilter;
+    return (m.category || '').toLowerCase() === currentModelFilter;
+  });
+
+  listEl.innerHTML = '';
+  for (const m of items) {
+    const row = document.createElement('div');
+    row.className = 'model-row';
+
+    const info = document.createElement('div');
+    info.className = 'model-info';
+
+    const title = document.createElement('div');
+    title.className = 'model-title';
+    const keySpan = document.createElement('span');
+    keySpan.textContent = m.key;
+    title.appendChild(keySpan);
+
+    const catTag = document.createElement('span');
+    catTag.className = 'model-tag';
+    catTag.textContent = (m.category || 'other').toUpperCase();
+    title.appendChild(catTag);
+
+    const safTag = document.createElement('span');
+    safTag.className = 'model-tag ' + (m.safety === 'uncensored' ? 'unc' : 'std');
+    safTag.textContent = m.safety === 'uncensored' ? 'Uncensored' : 'Standard';
+    title.appendChild(safTag);
+
+    if (m.installed) {
+      const okTag = document.createElement('span');
+      okTag.className = 'model-tag ok';
+      okTag.textContent = `✓ ${tUi('models.installed')} (${(Number(m.size_mb || 0) / 1024).toFixed(2)} GB)`;
+      title.appendChild(okTag);
+    } else if (m.downloading) {
+      const dlTag = document.createElement('span');
+      dlTag.className = 'model-tag std';
+      dlTag.textContent = `${tUi('models.downloading')} ${m.progress_pct || 0}%`;
+      title.appendChild(dlTag);
     }
 
-    const curProof = computeClientPakeProof(
-      currentAdminUser,
-      curPass,
-      initData.salt_hex,
-      initData.iterations,
-      clientNonce,
-      initData.server_nonce
-    );
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    const tiersTxt = (m.tiers || []).join(', ');
+    meta.textContent = `${m.filename} · ~${Number(m.approx_gb || 0).toFixed(2)} GB` + (tiersTxt ? ` · [${tiersTxt}]` : '');
 
-    const newSaltHex = randomHex(16);
-    const newIterations = 10000;
-    const newVerifier = computeNewPakeVerifier(newPass, newSaltHex, newIterations);
+    info.appendChild(title);
+    info.appendChild(meta);
 
-    const chgResp = await fetch('/api/auth/change-credentials', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        challenge_id: initData.challenge_id,
-        current_client_proof: curProof.clientProofHex,
-        new_username: newUser,
-        new_salt_hex: newSaltHex,
-        new_iterations: newIterations,
-        new_stored_key_hex: newVerifier.storedKeyHex,
-        new_server_key_hex: newVerifier.serverKeyHex
-      })
-    });
-    const chgData = await chgResp.json();
-    if (!chgData.ok) {
-      errEl.textContent = chgData.error || tUi('settings.update_failed');
-      errEl.style.display = 'block';
-      return;
+    const actions = document.createElement('div');
+    actions.className = 'model-actions';
+
+    if (m.installed) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'danger';
+      delBtn.style.cssText = 'padding:5px 10px;font-size:0.78rem;';
+      delBtn.textContent = tUi('models.delete');
+      delBtn.disabled = !!dl.running;
+      delBtn.onclick = () => uninstallModel(m.key);
+      actions.appendChild(delBtn);
+    } else {
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'primary';
+      dlBtn.style.cssText = 'padding:5px 10px;font-size:0.78rem;';
+      dlBtn.textContent = m.downloading ? `${m.progress_pct || 0}%` : tUi('models.download');
+      dlBtn.disabled = !!dl.running;
+      dlBtn.onclick = () => startModelInstall(m.key);
+      actions.appendChild(dlBtn);
     }
 
-    currentAdminUser = chgData.username || newUser;
-    forcedPasswordChange = false;
-    document.getElementById('mustChangeBanner').style.display = 'none';
-    document.getElementById('settingsCloseBtn').style.display = 'inline-block';
-    document.getElementById('curAdminPass').value = "";
-    document.getElementById('newAdminPass').value = "";
-    document.getElementById('newAdminPassConfirm').value = "";
-    okEl.textContent = tUi('settings.updated');
-    okEl.style.display = 'block';
-  } catch (e) {
-    errEl.textContent = tUi('settings.error', {error: String(e)});
-    errEl.style.display = 'block';
+    row.appendChild(info);
+    row.appendChild(actions);
+    listEl.appendChild(row);
   }
 }
 
-async function performLogout() {
-  await fetch('/api/auth/logout', { method: 'POST' });
-  document.getElementById('settingsModal').classList.remove('active');
-  await checkAuthStatus();
+async function startModelInstall(selector) {
+  try {
+    const r = await fetch('/api/models/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selector })
+    });
+    const d = await r.json();
+    if (!d.ok && d.error) alert(d.error);
+    if (!modelsPollTimer) {
+      modelsPollTimer = setInterval(refreshModelsCatalog, 1500);
+    }
+    await refreshModelsCatalog();
+  } catch (e) {
+    alert(String(e));
+  }
+}
+
+async function cancelModelInstall() {
+  try {
+    await fetch('/api/models/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    await refreshModelsCatalog();
+  } catch (e) {}
+}
+
+async function uninstallModel(key) {
+  if (!confirm(tUi('models.confirm_delete', { name: key }))) return;
+  try {
+    await fetch('/api/models/uninstall', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selector: key })
+    });
+    await refreshModelsCatalog();
+    await refreshStats();
+  } catch (e) {
+    alert(String(e));
+  }
+}
+
+async function openModelsFolder() {
+  try {
+    await fetch('/api/models/open-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  } catch (e) {}
 }
 
 // ==============================================================================
@@ -971,7 +890,8 @@ async function copyTextWithFeedback(btnEl, textToCopy, defaultLabel) {
       ta.value = textToCopy;
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+)LAIS_HTML",
+            R"LAIS_HTML(      document.execCommand('copy');
       ta.remove();
     }
     btnEl.textContent = tUi('copy.done');
@@ -1300,7 +1220,8 @@ function appendMessage(role, text, thinkingText, tier, reason, mediaUrl, downloa
 
   stream.appendChild(div);
   stream.scrollTop = stream.scrollHeight;
-  return div;
+)LAIS_HTML",
+            R"LAIS_HTML(  return div;
 }
 
 function updateGenerationControls() {
@@ -1470,16 +1391,25 @@ async function sendPrompt() {
 (async function bootstrapApp() {
   await initializeUiLanguage();
   showWelcomeBanner();
-  const authed = await checkAuthStatus();
-  if (authed) {
-    await loadChatList();
-    await refreshStats();
-  }
-  setInterval(refreshStats, 2500);
+  await loadChatList();
+  await refreshStats();
+  setInterval(() => {
+    if (!document.hidden) refreshStats();
+  }, 3000);
 })();
 </script>
 </body>
 </html>
-)HTML";
+)LAIS_HTML"
+        };
+        std::size_t total = 0;
+        for (auto sv : kChunks) total += sv.size();
+        std::string out;
+        out.reserve(total);
+        for (auto sv : kChunks) out.append(sv.data(), sv.size());
+        return out;
+    }();
+    return html;
+}
 
 } // namespace lais

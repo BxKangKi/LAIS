@@ -6,6 +6,76 @@
 
 namespace lais {
 
+#ifdef _WIN32
+namespace {
+struct NvmlMemory {
+    unsigned long long total;
+    unsigned long long free;
+    unsigned long long used;
+};
+
+class NvmlProbe {
+public:
+    NvmlProbe() {
+        HMODULE mod = ::LoadLibraryW(L"nvml.dll");
+        if (!mod) {
+            mod = ::LoadLibraryW(L"C:\\Windows\\System32\\nvml.dll");
+        }
+        if (!mod) return;
+        using InitFn = int (*)();
+        using GetHandleFn = int (*)(unsigned int, void**);
+        using GetNameFn = int (*)(void*, char*, unsigned int);
+        using GetMemFn = int (*)(void*, NvmlMemory*);
+
+        auto init_fn = reinterpret_cast<InitFn>(::GetProcAddress(mod, "nvmlInit_v2"));
+        auto handle_fn = reinterpret_cast<GetHandleFn>(::GetProcAddress(mod, "nvmlDeviceGetHandleByIndex_v2"));
+        auto name_fn = reinterpret_cast<GetNameFn>(::GetProcAddress(mod, "nvmlDeviceGetName"));
+        auto mem_fn = reinterpret_cast<GetMemFn>(::GetProcAddress(mod, "nvmlDeviceGetMemoryInfo"));
+        if (!init_fn || !handle_fn || !name_fn || !mem_fn) {
+            ::FreeLibrary(mod);
+            return;
+        }
+        if (init_fn() != 0 || handle_fn(0, &device_) != 0 || !device_) {
+            ::FreeLibrary(mod);
+            return;
+        }
+        char buf[128] = {0};
+        if (name_fn(device_, buf, sizeof(buf)) == 0 && buf[0]) {
+            gpu_name_ = buf;
+        }
+        mod_ = mod;
+        get_mem_ = mem_fn;
+        ready_ = true;
+    }
+
+    bool query(MemoryStats& st) const {
+        if (!ready_ || !get_mem_ || !device_) return false;
+        NvmlMemory mem{};
+        if (get_mem_(device_, &mem) != 0 || mem.total == 0) return false;
+        if (!gpu_name_.empty()) st.gpu_name = gpu_name_;
+        st.vram_total_mb = static_cast<long>(mem.total / (1024ULL * 1024ULL));
+        st.vram_used_mb  = static_cast<long>(mem.used / (1024ULL * 1024ULL));
+        st.vram_free_mb  = static_cast<long>(mem.free / (1024ULL * 1024ULL));
+        st.vram_used_pct = static_cast<int>((st.vram_used_mb * 100L) / std::max(1L, st.vram_total_mb));
+        return true;
+    }
+
+private:
+    using GetMemFn = int (*)(void*, NvmlMemory*);
+    HMODULE mod_ = nullptr;
+    void* device_ = nullptr;
+    GetMemFn get_mem_ = nullptr;
+    std::string gpu_name_;
+    bool ready_ = false;
+};
+
+NvmlProbe& nvml_probe() {
+    static NvmlProbe instance;
+    return instance;
+}
+} // namespace
+#endif
+
 MemoryStats query_memory_stats_sync() {
     MemoryStats st;
 #ifdef _WIN32
@@ -18,9 +88,13 @@ MemoryStats query_memory_stats_sync() {
         st.dram_cached_mb = 0;
         st.dram_used_pct  = static_cast<int>(mem_stat.dwMemoryLoad);
     }
-    std::string smi = capture_cmd(
+    if (nvml_probe().query(st)) {
+        return st;
+    }
+    static const bool has_nvidia_smi = command_exists("nvidia-smi");
+    std::string smi = has_nvidia_smi ? capture_cmd(
         "nvidia-smi --query-gpu=name,memory.total,memory.used,memory.free "
-        "--format=csv,noheader,nounits 2>NUL");
+        "--format=csv,noheader,nounits 2>NUL") : std::string{};
 #else
     std::ifstream meminfo("/proc/meminfo");
     if (meminfo) {

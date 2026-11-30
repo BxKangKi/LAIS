@@ -103,5 +103,20 @@
   "prompt.stop_tooltip": "Stop the current generation",
   "request.stopping": "Stopping generation…",
   "request.stopped": "Generation stopped.",
-  "request.stop_failed": "Could not stop generation: {error}. Please try again."
+  "request.stop_failed": "Could not stop generation: {error}. Please try again.",
+  "models.open": "📦 Models",
+  "models.tooltip": "Download and manage local AI models",
+  "models.title": "📦 Model Manager",
+  "models.open_folder": "📂 Open folder",
+  "models.refresh": "↻ Refresh",
+  "models.install_eco": "⬇ Install Eco Pack",
+  "models.install_std": "⬇ Install Standard",
+  "models.cancel": "■ Cancel",
+  "models.download": "⬇ Download",
+  "models.delete": "🗑 Delete",
+  "models.installed": "Installed",
+  "models.not_installed": "Not installed",
+  "models.downloading": "Downloading…",
+  "models.summary": "{installed} / {total} installed · {disk} GB on disk",
+  "models.confirm_delete": "Delete installed model '{name}' from disk?"
 }

@@ -1,9 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
-project(lais VERSION 3.6.0 LANGUAGES CXX)
+project(LAIS VERSION 3.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -11,27 +15,35 @@ endif()
 
 find_package(Threads REQUIRED)
 
-add_executable(lais
+set(LAIS_SOURCES
     src/common.cpp
     src/telemetry.cpp
-    src/crypto_pake.cpp
     src/coordinator.cpp
-    src/http_server.cpp
+    src/local_bridge.cpp
     src/engine_manager.cpp
     src/main.cpp
     src/line_editor.cpp
 )
 
-target_include_directories(lais PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(WIN32)
+    list(APPEND LAIS_SOURCES src/win_desktop.cpp src/lais.rc)
+else()
+    list(APPEND LAIS_SOURCES src/linux_desktop.cpp)
+endif()
 
-set_target_properties(lais PROPERTIES
+add_executable(LAIS ${LAIS_SOURCES})
+
+target_include_directories(LAIS PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+set_target_properties(LAIS PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
 
 if(MSVC)
-    target_compile_options(lais PRIVATE /O2 /DNDEBUG /EHsc /utf-8 /MP /W3)
+    target_compile_options(LAIS PRIVATE /O2 /Oi /DNDEBUG /EHsc /utf-8 /MP /W3)
+    target_link_options(LAIS PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /OPT:REF /OPT:ICF)
 else()
-    target_compile_options(lais PRIVATE
+    target_compile_options(LAIS PRIVATE
         -O3
         -DNDEBUG
         -fno-plt
@@ -39,21 +51,36 @@ else()
         -Wextra
         -Wno-unused-result
     )
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(WEBKITGTK QUIET webkit2gtk-4.1)
+        if(NOT WEBKITGTK_FOUND)
+            pkg_check_modules(WEBKITGTK QUIET webkit2gtk-4.0)
+        endif()
+        if(WEBKITGTK_FOUND)
+            target_compile_definitions(LAIS PRIVATE LAIS_HAS_WEBKITGTK=1)
+            target_include_directories(LAIS PRIVATE ${WEBKITGTK_INCLUDE_DIRS})
+            target_link_libraries(LAIS PRIVATE ${WEBKITGTK_LIBRARIES})
+        endif()
+    endif()
 endif()
 
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
 if(ipo_supported)
-    set_property(TARGET lais PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    set_property(TARGET LAIS PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
 
 if(WIN32)
-    target_link_libraries(lais PRIVATE Threads::Threads ws2_32 psapi advapi32)
+    target_link_libraries(LAIS PRIVATE
+        Threads::Threads
+        ws2_32 psapi advapi32 user32 gdi32 shell32 ole32 oleaut32 shlwapi dwmapi version
+    )
 else()
-    target_link_libraries(lais PRIVATE Threads::Threads)
+    target_link_libraries(LAIS PRIVATE Threads::Threads)
 endif()
 
 include(GNUInstallDirs)
-install(TARGETS lais RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS LAIS RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY configs/ DESTINATION ${CMAKE_INSTALL_DATADIR}/lais/configs)
 install(DIRECTORY data/ DESTINATION ${CMAKE_INSTALL_DATADIR}/lais/data)

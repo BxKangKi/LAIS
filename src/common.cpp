@@ -61,21 +61,75 @@ pid_t get_current_pid() {
 #endif
 }
 
-FILE* open_pipe_read(const char* cmd) {
 #ifdef _WIN32
-    return ::_popen(cmd, "r");
-#else
-    return ::popen(cmd, "r");
-#endif
-}
+static int run_hidden_windows_cmd(const std::string& cmd, std::string* output, bool quiet) {
+    HANDLE read_pipe = nullptr;
+    HANDLE write_pipe = nullptr;
+    HANDLE nul_handle = INVALID_HANDLE_VALUE;
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
 
-int close_pipe_read(FILE* pipe) {
-#ifdef _WIN32
-    return ::_pclose(pipe);
-#else
-    return ::pclose(pipe);
-#endif
+    STARTUPINFOA si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+
+    if (output) {
+        if (!::CreatePipe(&read_pipe, &write_pipe, &sa, 0)) return -1;
+        ::SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+        nul_handle = ::CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        si.dwFlags |= STARTF_USESTDHANDLES;
+        si.hStdInput  = (nul_handle != INVALID_HANDLE_VALUE) ? nul_handle : nullptr;
+        si.hStdOutput = write_pipe;
+        si.hStdError  = quiet ? ((nul_handle != INVALID_HANDLE_VALUE) ? nul_handle : write_pipe) : write_pipe;
+    } else if (quiet || ::GetConsoleWindow() == nullptr) {
+        nul_handle = ::CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (nul_handle != INVALID_HANDLE_VALUE) {
+            si.dwFlags |= STARTF_USESTDHANDLES;
+            si.hStdInput  = nul_handle;
+            si.hStdOutput = nul_handle;
+            si.hStdError  = nul_handle;
+        }
+    }
+
+    const char* shell = std::getenv("COMSPEC");
+    std::string line = shell_quote(shell && *shell ? shell : "C:\\Windows\\System32\\cmd.exe") +
+                       " /D /S /C \"" + cmd + "\"";
+    PROCESS_INFORMATION pi{};
+    BOOL ok = ::CreateProcessA(
+        nullptr, line.data(), nullptr, nullptr,
+        (si.dwFlags & STARTF_USESTDHANDLES) ? TRUE : FALSE,
+        CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+
+    if (write_pipe) ::CloseHandle(write_pipe);
+    if (nul_handle != INVALID_HANDLE_VALUE) ::CloseHandle(nul_handle);
+    if (!ok) {
+        if (read_pipe) ::CloseHandle(read_pipe);
+        return -1;
+    }
+
+    if (output && read_pipe) {
+        char buf[4096];
+        DWORD n = 0;
+        while (::ReadFile(read_pipe, buf, sizeof(buf), &n, nullptr) && n > 0) {
+            output->append(buf, n);
+        }
+        ::CloseHandle(read_pipe);
+    }
+
+    ::WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 1;
+    int rc = ::GetExitCodeProcess(pi.hProcess, &exit_code) ? static_cast<int>(exit_code) : -1;
+    ::CloseHandle(pi.hThread);
+    ::CloseHandle(pi.hProcess);
+    return rc;
 }
+#endif
 
 const char* null_stderr_redirect() {
 #ifdef _WIN32
@@ -104,9 +158,9 @@ const char* exe_suffix() {
 fs::path get_self_exe_path(const char* argv0) {
     std::error_code ec;
 #ifdef _WIN32
-    char buf[MAX_PATH] = {0};
-    DWORD len = ::GetModuleFileNameA(nullptr, buf, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) {
+    char buf[4096] = {0};
+    DWORD len = ::GetModuleFileNameA(nullptr, buf, static_cast<DWORD>(sizeof(buf)));
+    if (len > 0 && len < sizeof(buf)) {
         return fs::path(buf);
     }
 #else
@@ -273,13 +327,22 @@ static int run_generation_command(const std::string& cmd, std::string* output) {
             return -1;
         }
     }
+    HANDLE nul_handle = INVALID_HANDLE_VALUE;
     STARTUPINFOA si{};
     si.cb = sizeof(si);
     if (out_handle) {
+        SECURITY_ATTRIBUTES nul_sa{};
+        nul_sa.nLength = sizeof(nul_sa);
+        nul_sa.bInheritHandle = TRUE;
+        nul_handle = ::CreateFileA("NUL", GENERIC_READ | GENERIC_WRITE,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE, &nul_sa,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        HANDLE h_in  = ::GetStdHandle(STD_INPUT_HANDLE);
+        HANDLE h_err = ::GetStdHandle(STD_ERROR_HANDLE);
         si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdInput = ::GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdInput  = (h_in  && h_in  != INVALID_HANDLE_VALUE) ? h_in  : nul_handle;
         si.hStdOutput = out_handle;
-        si.hStdError = ::GetStdHandle(STD_ERROR_HANDLE);
+        si.hStdError  = (h_err && h_err != INVALID_HANDLE_VALUE) ? h_err : out_handle;
     }
     const char* shell = std::getenv("COMSPEC");
     std::string line = shell_quote(shell && *shell ? shell : "C:\\Windows\\System32\\cmd.exe") +
@@ -288,6 +351,7 @@ static int run_generation_command(const std::string& cmd, std::string* output) {
     BOOL ok = ::CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE,
                                CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
     if (out_handle) ::CloseHandle(out_handle);
+    if (nul_handle != INVALID_HANDLE_VALUE) ::CloseHandle(nul_handle);
     if (!ok) { ::CloseHandle(job); return -1; }
     if (!::AssignProcessToJobObject(job, pi.hProcess) || ::ResumeThread(pi.hThread) == static_cast<DWORD>(-1)) {
         ::TerminateProcess(pi.hProcess, 1);
@@ -355,24 +419,30 @@ std::string capture_cmd(const std::string& cmd) {
         run_generation_command(cmd, &output);
         return trim_copy(output);
     }
-    FILE* pipe = open_pipe_read(cmd.c_str());
+#ifdef _WIN32
+    std::string result;
+    run_hidden_windows_cmd(cmd, &result, false);
+    return trim_copy(result);
+#else
+    FILE* pipe = ::popen(cmd.c_str(), "r");
     if (!pipe) return {};
     std::string result;
     char buf[4096];
     while (std::fgets(buf, sizeof(buf), pipe) != nullptr) {
         result.append(buf);
     }
-    close_pipe_read(pipe);
+    ::pclose(pipe);
     return trim_copy(result);
+#endif
 }
 
 int run_cmd(const std::string& cmd, bool quiet) {
     std::string full = quiet ? (cmd + null_stderr_redirect()) : cmd;
     if (current_generation()) return run_generation_command(full, nullptr);
-    int rc = std::system(full.c_str());
 #ifdef _WIN32
-    return rc;
+    return run_hidden_windows_cmd(full, nullptr, quiet);
 #else
+    int rc = std::system(full.c_str());
     if (rc == -1) return -1;
     return WIFEXITED(rc) ? WEXITSTATUS(rc) : rc;
 #endif
@@ -380,11 +450,17 @@ int run_cmd(const std::string& cmd, bool quiet) {
 
 bool command_exists(std::string_view tool) {
 #ifdef _WIN32
-    std::string cmd = "where " + shell_quote(tool) + null_all_redirect();
+    std::string t(tool);
+    if (t.empty()) return false;
+    char found[MAX_PATH] = {0};
+    if (::SearchPathA(nullptr, t.c_str(), ".exe", MAX_PATH, found, nullptr) > 0) return true;
+    if (::SearchPathA(nullptr, t.c_str(), ".cmd", MAX_PATH, found, nullptr) > 0) return true;
+    if (::SearchPathA(nullptr, t.c_str(), ".bat", MAX_PATH, found, nullptr) > 0) return true;
+    return ::SearchPathA(nullptr, t.c_str(), nullptr, MAX_PATH, found, nullptr) > 0;
 #else
     std::string cmd = "command -v " + shell_quote(tool) + null_all_redirect();
-#endif
     return std::system(cmd.c_str()) == 0;
+#endif
 }
 
 bool can_run_sudo() {
@@ -735,32 +811,29 @@ std::string escape(std::string_view sv) {
 // Config Implementation
 // ------------------------------------------------------------------------------
 void Config::init_paths() {
-    bin_dir       = lais_dir + "/bin";
-    configs_dir   = lais_dir + "/configs";
-    data_dir      = lais_dir + "/data";
-    chats_dir     = lais_dir + "/chats";
-    engines_dir   = lais_dir + "/engines";
-    models_dir    = lais_dir + "/models";
     cache_dir     = lais_dir + "/cache";
+    bin_dir       = cache_dir + "/bin";
+    engines_dir   = cache_dir + "/engines";
+    data_dir      = cache_dir + "/data";
+    configs_dir   = lais_dir + "/configs";
+    chats_dir     = lais_dir + "/chats";
+    models_dir    = lais_dir + "/models";
     media_out_dir = lais_dir + "/outputs";
     logs_dir      = lais_dir + "/logs";
     config_file   = configs_dir + "/settings.json";
     sources_file  = configs_dir + "/sources.json";
     models_file   = configs_dir + "/models.json";
-    user_file     = data_dir + "/user.json";
     sessions_file = data_dir + "/sessions.json";
-    history_file  = lais_dir + "/history.log";
-    pid_file      = cache_dir + "/lais.pid";
+    history_file  = cache_dir + "/history.log";
 }
 
 void Config::ensure_directories() const {
     std::error_code ec;
     fs::create_directories(lais_dir, ec);
+    fs::create_directories(cache_dir, ec);
     fs::create_directories(bin_dir, ec);
     fs::create_directories(configs_dir, ec);
-    fs::create_directories(data_dir, ec);
     fs::create_directories(chats_dir, ec);
-    fs::create_directories(engines_dir, ec);
     fs::create_directories(models_dir, ec);
     fs::create_directories(models_dir + "/llm", ec);
     fs::create_directories(models_dir + "/diffusion", ec);
@@ -846,16 +919,6 @@ void Config::sync_seed_configs(const char* argv0) const {
         }
     }
 
-    fs::path dst_user = fs::path(user_file);
-    if (!fs::exists(dst_user, ec) || fs::file_size(dst_user, ec) <= 10) {
-        for (const auto& root : search_roots) {
-            fs::path src = root / "data" / "user.json";
-            if (fs::exists(src, ec) && fs::file_size(src, ec) > 10 && !fs::equivalent(src, dst_user, ec)) {
-                fs::copy_file(src, dst_user, fs::copy_options::overwrite_existing, ec);
-                break;
-            }
-        }
-    }
 }
 
 bool Config::load_settings_json() {
@@ -867,8 +930,6 @@ bool Config::load_settings_json() {
     json::Value j = json::parse(content);
     if (!j.is_object()) return false;
 
-    bind_host              = j.get_string("bind_host", bind_host);
-    bind_port              = static_cast<int>(j.get_int("bind_port", bind_port));
     llama_port             = static_cast<int>(j.get_int("llama_port", llama_port));
     default_tier           = j.get_string("default_tier", default_tier);
     default_uncensored     = j.get_bool("default_uncensored", default_uncensored);
@@ -988,8 +1049,6 @@ bool Config::save_config_file() const {
     ensure_directories();
     std::ostringstream o;
     o << "{\n"
-      << "  \"bind_host\": \"" << json::escape(bind_host) << "\",\n"
-      << "  \"bind_port\": " << bind_port << ",\n"
       << "  \"llama_port\": " << llama_port << ",\n"
       << "  \"default_tier\": \"" << json::escape(default_tier) << "\",\n"
       << "  \"default_uncensored\": " << (default_uncensored ? "true" : "false") << ",\n"
@@ -1056,21 +1115,29 @@ Config Config::from_env(const char* argv0) {
     }
     if (const char* root = std::getenv("LAIS_HOME")) {
         if (*root) c.lais_dir = root;
+    } else if (const char* root_dir = std::getenv("LAIS_DIR")) {
+        if (*root_dir) c.lais_dir = root_dir;
     } else {
-        c.lais_dir = c.home_dir + "/lais";
+        fs::path self_exe = get_self_exe_path(argv0);
+        if (!self_exe.empty() && self_exe.has_parent_path()) {
+            fs::path exe_dir = self_exe.parent_path();
+            if (to_lower_ascii(exe_dir.filename().string()) == "bin" &&
+                exe_dir.has_parent_path() &&
+                to_lower_ascii(exe_dir.parent_path().filename().string()) == "lais") {
+                c.lais_dir = exe_dir.parent_path().string();
+            } else {
+                c.lais_dir = (exe_dir / "LAIS").string();
+            }
+        } else {
+            std::error_code ec;
+            fs::path cwd = fs::current_path(ec);
+            c.lais_dir = (!ec ? (cwd / "LAIS") : fs::path("LAIS")).string();
+        }
     }
     c.init_paths();
     c.ensure_directories();
     c.sync_seed_configs(argv0);
     c.load_config_file();
-
-    if (const char* p = std::getenv("LAIS_PORT")) {
-        int port = std::atoi(p);
-        if (port > 0 && port < 65536) c.bind_port = port;
-    }
-    if (const char* host = std::getenv("LAIS_HOST")) {
-        if (*host) c.bind_host = host;
-    }
     return c;
 }
 

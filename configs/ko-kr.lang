@@ -103,5 +103,20 @@
   "prompt.stop_tooltip": "현재 생성 작업 중지",
   "request.stopping": "생성 작업을 중지하고 있습니다…",
   "request.stopped": "생성을 중지했습니다.",
-  "request.stop_failed": "생성 중지 실패: {error}. 다시 시도해 주세요."
+  "request.stop_failed": "생성 중지 실패: {error}. 다시 시도해 주세요.",
+  "models.open": "📦 모델 관리",
+  "models.tooltip": "로컬 AI 모델 다운로드 및 관리",
+  "models.title": "📦 모델 관리",
+  "models.open_folder": "📂 폴더 열기",
+  "models.refresh": "↻ 새로고침",
+  "models.install_eco": "⬇ Eco 팩 설치",
+  "models.install_std": "⬇ 표준 모델 설치",
+  "models.cancel": "■ 취소",
+  "models.download": "⬇ 다운로드",
+  "models.delete": "🗑 삭제",
+  "models.installed": "설치됨",
+  "models.not_installed": "미설치",
+  "models.downloading": "다운로드 중…",
+  "models.summary": "{installed} / {total}개 설치됨 · 디스크 사용 {disk} GB",
+  "models.confirm_delete": "설치된 모델 '{name}'을(를) 디스크에서 삭제할까요?"
 }
