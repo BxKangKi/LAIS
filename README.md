@@ -5,41 +5,6 @@ image generation, video generation and music generation. This configuration targ
 an NVIDIA CUDA GPU with **16 GiB VRAM and 32 GiB system RAM**, with GPU model offload
 to the CPU disabled.
 
-## Separate model modes
-
-`configs/models.json` uses catalog version **2026103103**, with **45 mode-scoped
-assets** and **26 generation profiles**. The only model modes are `standard` and
-`uncensored`. Every entry has an explicit `tiers` array containing `eco`, `high`,
-or both. Components and installation dependencies belong to one mode; inference
-never substitutes the opposite mode when an assignment is absent.
-
-| Task | Standard | Uncensored |
-| --- | --- | --- |
-| Chat / coding, High | Qwen3.8 27B IQ3_S | Huihui Qwen3.8 27B abliterated IQ3_S |
-| Chat / coding / vision, Eco | Qwen3.5 9B Q6_K | HauhauCS Qwen3.5 9B Aggressive Uncensored Q6_K |
-| Vision, High | Qwen3.5 9B Q8 + matching F16 projector | HauhauCS Qwen3.5 9B Uncensored Q8 + its publisher's BF16 projector |
-| Images, High / Eco | FLUX.3 Klein Base Q8 / Klein Q6, standard Qwen3-VL encoder and FLUX.2 VAE | **T8 FLUX.1-dev Abliterated V2 diffusion weights**, Q6 / Q4, with T5, CLIP and matching VAE |
-| Video, High / Eco | Wan 2.2 TI2V 5B Q8 / Q5 + UMT5 + Wan 2.2 VAE | NSFW Wan 1.3B experimental E14 FP16 + NSFW UMT5 + Wan 2.1 VAE; different resolution presets |
-| Music, High / Eco | ACE-Step 1.5 XL SFT Q8 + 4B LM / Turbo Q8 + 1.7B LM, application content filter enabled | The same original ACE-Step checkpoints in a separate mode directory, with the application content filter disabled |
-
-The default uncensored image pipeline changes the **diffusion backbone itself**.
-An uncensored text encoder by itself does not establish that a diffusion model is
-uncensored. The user-provided MOSS SFT + focused NSFW LoRA bundle and additional
-FLUX.3 encoders remain available as optional catalog assets. MOSS profiles include
-the required tokenizer, runtime adapter and native sampling settings. To activate
-one, assign `image_moss_uncensored_{eco,high}` to the corresponding
-`image_uncensored_{eco,high}` profile in the installed catalog.
-
-**Music qualification:** no independently verified, separately abliterated ACE-Step
-checkpoint was identified. Its uncensored entry means the native, unfiltered
-application pipeline, not newly modified music weights. These assets explicitly
-record `uncensoring_status: not_a_separately_abliterated_checkpoint`. The two music
-modes use `music/standard` and `music/uncensored` directories, so removing one mode
-does not delete files belonging to the other. VAEs and tokenizers are numeric
-components; their mode membership does not imply that a refusal policy was removed.
-Publisher claims of ablation or NSFW fine-tuning do not guarantee unrestricted
-outputs for every prompt or identical quality to the standard model.
-
 ## GPU memory policy
 
 - llama.cpp: CUDA0, all model layers on the GPU, automatic fitting off, Q8 KV cache,
