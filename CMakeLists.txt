@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(LAIS VERSION 3.8.0 LANGUAGES CXX)
+project(LAIS VERSION 3.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,7 @@ find_package(Threads REQUIRED)
 set(LAIS_SOURCES
     src/common.cpp
     src/telemetry.cpp
+    src/python_runtime.cpp
     src/coordinator.cpp
     src/local_bridge.cpp
     src/engine_manager.cpp
@@ -77,7 +78,7 @@ if(WIN32)
         ws2_32 psapi advapi32 user32 gdi32 shell32 ole32 oleaut32 shlwapi dwmapi version
     )
 else()
-    target_link_libraries(LAIS PRIVATE Threads::Threads)
+    target_link_libraries(LAIS PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
 include(GNUInstallDirs)

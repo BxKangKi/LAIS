@@ -6,6 +6,8 @@
 #include "linux_desktop.hpp"
 #include "local_bridge.hpp"
 #include "webui.hpp"
+#include <condition_variable>
+#include <queue>
 
 #ifndef _WIN32
 
@@ -36,7 +38,32 @@ struct LinuxDesktopState {
     LocalApiDispatcher* dispatcher = nullptr;
     WebKitWebView* webview = nullptr;
     std::atomic<bool> closing{false};
-    std::atomic<int> active_ipc_workers{0};
+    std::mutex ipc_mu;
+    std::condition_variable ipc_cv;
+    std::queue<std::string> ipc_queue;
+    std::vector<std::thread> ipc_workers;
+
+    void start_ipc_pool(std::size_t n_threads = 4);
+    void enqueue_ipc(std::string payload) {
+        {
+            std::lock_guard<std::mutex> lk(ipc_mu);
+            if (closing.load(std::memory_order_acquire)) return;
+            ipc_queue.push(std::move(payload));
+        }
+        ipc_cv.notify_one();
+    }
+    void stop_ipc_pool() {
+        {
+            std::lock_guard<std::mutex> lk(ipc_mu);
+            closing.store(true, std::memory_order_release);
+            while (!ipc_queue.empty()) ipc_queue.pop();
+        }
+        ipc_cv.notify_all();
+        for (auto& t : ipc_workers) {
+            if (t.joinable()) t.join();
+        }
+        ipc_workers.clear();
+    }
 };
 
 struct IdleReplyPayload {
@@ -60,6 +87,32 @@ gboolean deliver_reply_on_main_thread(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
+void LinuxDesktopState::start_ipc_pool(std::size_t n_threads) {
+    ipc_workers.reserve(n_threads);
+    for (std::size_t i = 0; i < n_threads; ++i) {
+        ipc_workers.emplace_back([this]() {
+            for (;;) {
+                std::string payload;
+                {
+                    std::unique_lock<std::mutex> lk(ipc_mu);
+                    ipc_cv.wait(lk, [this]() {
+                        return closing.load(std::memory_order_acquire) || !ipc_queue.empty();
+                    });
+                    if (closing.load(std::memory_order_acquire) && ipc_queue.empty()) return;
+                    payload = std::move(ipc_queue.front());
+                    ipc_queue.pop();
+                }
+                if (!dispatcher || closing.load(std::memory_order_acquire)) continue;
+                std::string reply = dispatcher->dispatch_envelope_json(payload);
+                if (!closing.load(std::memory_order_acquire)) {
+                    auto* idle = new IdleReplyPayload{this, std::move(reply)};
+                    g_idle_add(deliver_reply_on_main_thread, idle);
+                }
+            }
+        });
+    }
+}
+
 void on_lais_uri_scheme(WebKitURISchemeRequest* request, gpointer user_data) {
     auto* state = static_cast<LinuxDesktopState*>(user_data);
     const char* raw_uri = webkit_uri_scheme_request_get_uri(request);
@@ -81,7 +134,8 @@ void on_lais_uri_scheme(WebKitURISchemeRequest* request, gpointer user_data) {
 
     if (rel.rfind("/media/", 0) == 0 && state) {
         std::string fname = fs::path(rel.substr(7)).filename().string();
-        fs::path fpath = fs::path(state->cfg.media_out_dir) / fname;
+        const std::string out_dir = state->dispatcher ? state->dispatcher->current_media_out_dir() : state->cfg.media_out_dir;
+        fs::path fpath = fs::path(out_dir) / fname;
         std::error_code ec;
         if (!fname.empty() && fs::exists(fpath, ec) && fs::is_regular_file(fpath, ec)) {
             GFile* file = g_file_new_for_path(fpath.c_str());
@@ -119,15 +173,7 @@ void on_script_message_received(
     std::string payload(cstr);
     g_free(cstr);
 
-    state->active_ipc_workers.fetch_add(1, std::memory_order_relaxed);
-    std::thread([state, payload = std::move(payload)]() {
-        std::string reply = state->dispatcher->dispatch_envelope_json(payload);
-        if (!state->closing.load(std::memory_order_acquire)) {
-            auto* idle = new IdleReplyPayload{state, std::move(reply)};
-            g_idle_add(deliver_reply_on_main_thread, idle);
-        }
-        state->active_ipc_workers.fetch_sub(1, std::memory_order_relaxed);
-    }).detach();
+    state->enqueue_ipc(std::move(payload));
 }
 
 void on_window_destroy(GtkWidget* /*widget*/, gpointer user_data) {
@@ -155,6 +201,7 @@ int run_linux_desktop_app(const Config& cfg) {
     LinuxDesktopState state;
     state.cfg = cfg;
     state.dispatcher = &dispatcher;
+    state.start_ipc_pool(4);
 
     WebKitWebContext* ctx = webkit_web_context_get_default();
     webkit_web_context_register_uri_scheme(ctx, "lais", on_lais_uri_scheme, &state, nullptr);
@@ -184,9 +231,7 @@ int run_linux_desktop_app(const Config& cfg) {
     gtk_main();
 
     g_shutdown_requested.store(true, std::memory_order_relaxed);
-    for (int i = 0; i < 40 && state.active_ipc_workers.load(std::memory_order_relaxed) > 0; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
+    state.stop_ipc_pool();
     return 0;
 }
 

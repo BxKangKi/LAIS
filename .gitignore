@@ -6,3 +6,4 @@ build/obj/
 *.part
 *.tmp.*
 .DS_Store
+/build

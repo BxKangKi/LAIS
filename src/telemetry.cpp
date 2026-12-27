@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #include "common.hpp"
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 namespace lais {
 
@@ -74,9 +77,76 @@ NvmlProbe& nvml_probe() {
     return instance;
 }
 } // namespace
+#else
+namespace {
+struct NvmlMemory {
+    unsigned long long total;
+    unsigned long long free;
+    unsigned long long used;
+};
+
+class LinuxNvmlProbe {
+public:
+    LinuxNvmlProbe() {
+        handle_ = ::dlopen("libnvidia-ml.so.1", RTLD_LAZY);
+        if (!handle_) handle_ = ::dlopen("libnvidia-ml.so", RTLD_LAZY);
+        if (!handle_) return;
+        using InitFn = int (*)();
+        using GetHandleFn = int (*)(unsigned int, void**);
+        using GetNameFn = int (*)(void*, char*, unsigned int);
+        using GetMemFn = int (*)(void*, NvmlMemory*);
+
+        auto init_fn   = reinterpret_cast<InitFn>(::dlsym(handle_, "nvmlInit_v2"));
+        auto dev_fn    = reinterpret_cast<GetHandleFn>(::dlsym(handle_, "nvmlDeviceGetHandleByIndex_v2"));
+        auto name_fn   = reinterpret_cast<GetNameFn>(::dlsym(handle_, "nvmlDeviceGetName"));
+        auto mem_fn    = reinterpret_cast<GetMemFn>(::dlsym(handle_, "nvmlDeviceGetMemoryInfo"));
+        if (!init_fn || !dev_fn || !name_fn || !mem_fn) {
+            ::dlclose(handle_);
+            handle_ = nullptr;
+            return;
+        }
+        if (init_fn() != 0 || dev_fn(0, &device_) != 0 || !device_) {
+            ::dlclose(handle_);
+            handle_ = nullptr;
+            return;
+        }
+        char buf[128] = {0};
+        if (name_fn(device_, buf, sizeof(buf)) == 0 && buf[0]) {
+            gpu_name_ = buf;
+        }
+        get_mem_ = mem_fn;
+        ready_ = true;
+    }
+
+    bool query(MemoryStats& st) const {
+        if (!ready_ || !get_mem_ || !device_) return false;
+        NvmlMemory mem{};
+        if (get_mem_(device_, &mem) != 0 || mem.total == 0) return false;
+        if (!gpu_name_.empty()) st.gpu_name = gpu_name_;
+        st.vram_total_mb = static_cast<long>(mem.total / (1024ULL * 1024ULL));
+        st.vram_used_mb  = static_cast<long>(mem.used / (1024ULL * 1024ULL));
+        st.vram_free_mb  = static_cast<long>(mem.free / (1024ULL * 1024ULL));
+        st.vram_used_pct = static_cast<int>((st.vram_used_mb * 100L) / std::max(1L, st.vram_total_mb));
+        return true;
+    }
+
+private:
+    using GetMemFn = int (*)(void*, NvmlMemory*);
+    void* handle_ = nullptr;
+    void* device_ = nullptr;
+    GetMemFn get_mem_ = nullptr;
+    std::string gpu_name_;
+    bool ready_ = false;
+};
+
+LinuxNvmlProbe& linux_nvml_probe() {
+    static LinuxNvmlProbe instance;
+    return instance;
+}
+} // namespace
 #endif
 
-MemoryStats query_memory_stats_sync() {
+MemoryStats query_memory_stats_uncached() {
     MemoryStats st;
 #ifdef _WIN32
     MEMORYSTATUSEX mem_stat{};
@@ -117,9 +187,13 @@ MemoryStats query_memory_stats_sync() {
             st.dram_used_pct  = static_cast<int>((st.dram_used_mb * 100L) / std::max(1L, st.dram_total_mb));
         }
     }
-    std::string smi = capture_cmd(
+    if (linux_nvml_probe().query(st)) {
+        return st;
+    }
+    static const bool has_nvidia_smi = command_exists("nvidia-smi");
+    std::string smi = has_nvidia_smi ? capture_cmd(
         "nvidia-smi --query-gpu=name,memory.total,memory.used,memory.free "
-        "--format=csv,noheader,nounits 2>/dev/null | head -n 1");
+        "--format=csv,noheader,nounits 2>/dev/null | head -n 1") : std::string{};
 #endif
     if (!smi.empty()) {
         std::size_t nl = smi.find('\n');
@@ -144,6 +218,27 @@ MemoryStats query_memory_stats_sync() {
         }
     }
     return st;
+}
+
+MemoryStats query_memory_stats_sync() {
+    static std::mutex cache_mu;
+    static MemoryStats cached_stats;
+    static std::chrono::steady_clock::time_point last_sample{};
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard<std::mutex> lk(cache_mu);
+        if (last_sample.time_since_epoch().count() != 0 &&
+            (now - last_sample) < std::chrono::milliseconds(1500)) {
+            return cached_stats;
+        }
+    }
+    MemoryStats fresh = query_memory_stats_uncached();
+    {
+        std::lock_guard<std::mutex> lk(cache_mu);
+        cached_stats = fresh;
+        last_sample = now;
+    }
+    return fresh;
 }
 
 void trim_process_memory() {

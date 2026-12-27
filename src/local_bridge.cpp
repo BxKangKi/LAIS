@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #include "local_bridge.hpp"
+#include "python_runtime.hpp"
 #include "webui.hpp"
 
 #ifdef _WIN32
@@ -12,8 +13,55 @@
 
 namespace lais {
 
+static std::string extract_query_param(std::string_view raw_path, std::string_view key) {
+    std::size_t qpos = raw_path.find('?');
+    if (qpos == std::string_view::npos) return {};
+    std::string_view qs = raw_path.substr(qpos + 1);
+    while (!qs.empty()) {
+        std::size_t amp = qs.find('&');
+        std::string_view pair = (amp == std::string_view::npos) ? qs : qs.substr(0, amp);
+        std::size_t eq = pair.find('=');
+        if (eq != std::string_view::npos && pair.substr(0, eq) == key) {
+            std::string_view val = pair.substr(eq + 1);
+            std::string decoded;
+            decoded.reserve(val.size());
+            for (std::size_t i = 0; i < val.size(); ++i) {
+                if (val[i] == '+') {
+                    decoded.push_back(' ');
+                } else if (val[i] == '%' && i + 2 < val.size()) {
+                    auto hex = [](char c) -> int {
+                        if (c >= '0' && c <= '9') return c - '0';
+                        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                        return -1;
+                    };
+                    int hi = hex(val[i + 1]);
+                    int lo = hex(val[i + 2]);
+                    if (hi >= 0 && lo >= 0) {
+                        decoded.push_back(static_cast<char>((hi << 4) | lo));
+                        i += 2;
+                        continue;
+                    }
+                    decoded.push_back(val[i]);
+                } else {
+                    decoded.push_back(val[i]);
+                }
+            }
+            return decoded;
+        }
+        if (amp == std::string_view::npos) break;
+        qs = qs.substr(amp + 1);
+    }
+    return {};
+}
+
 LocalApiDispatcher::LocalApiDispatcher(const Config& cfg, InferenceCoordinator& coord)
     : cfg_(cfg), coord_(coord) {}
+
+std::string LocalApiDispatcher::current_media_out_dir() const {
+    std::lock_guard<std::mutex> lk(cfg_mu_);
+    return cfg_.media_out_dir;
+}
 
 LocalApiDispatcher::~LocalApiDispatcher() {
     {
@@ -289,6 +337,105 @@ BridgeResponse LocalApiDispatcher::cancel_model_download() {
     return {200, "application/json", "{\"ok\":true,\"cancelled\":true}"};
 }
 
+BridgeResponse LocalApiDispatcher::start_direct_hf_download(
+    const std::string& url,
+    const std::string& filename,
+    const std::string& subdir,
+    double approx_gb,
+    const std::string& token) {
+
+    std::string clean_url = trim_copy(url);
+    std::string clean_fname = fs::path(trim_copy(filename)).filename().string();
+    std::string clean_sub = trim_copy(subdir);
+    if (clean_url.empty()) {
+        return {400, "application/json", "{\"ok\":false,\"error\":\"Missing Hugging Face URL or repo/file\"}"};
+    }
+    if (clean_fname.empty()) {
+        std::size_t slash = clean_url.find_last_of('/');
+        if (slash != std::string::npos && slash + 1 < clean_url.size()) {
+            clean_fname = clean_url.substr(slash + 1);
+            std::size_t q = clean_fname.find('?');
+            if (q != std::string::npos) clean_fname.resize(q);
+        }
+    }
+    if (clean_fname.empty()) {
+        return {400, "application/json", "{\"ok\":false,\"error\":\"Could not determine destination filename\"}"};
+    }
+    static const std::set<std::string> kAllowedSubdirs = {
+        "llm", "diffusion", "text_encoders", "vae", "music", "lora", "custom"
+    };
+    if (!kAllowedSubdirs.count(clean_sub)) clean_sub = "llm";
+
+    Config cfg_copy;
+    {
+        std::lock_guard<std::mutex> lk(cfg_mu_);
+        cfg_copy = cfg_;
+    }
+    if (!token.empty()) {
+        set_env_var("HF_TOKEN", token.c_str());
+    }
+
+    fs::path dest = fs::path(cfg_copy.models_dir) / clean_sub / clean_fname;
+
+    std::shared_ptr<GenerationState> cancel_state;
+    {
+        std::lock_guard<std::mutex> lk(dl_mu_);
+        if (dl_status_.running) {
+            return {409, "application/json", "{\"ok\":false,\"error\":\"Another model download is already in progress\"}"};
+        }
+        if (dl_thread_.joinable()) {
+            dl_thread_.join();
+        }
+        cancel_state = std::make_shared<GenerationState>();
+        dl_cancel_state_ = cancel_state;
+        dl_status_ = DownloadStatus{};
+        dl_status_.running = true;
+        dl_status_.selector = "hf:" + clean_fname;
+        dl_status_.current_key = "hf:" + clean_sub + "/" + clean_fname;
+        dl_status_.current_filename = clean_fname;
+        dl_status_.current_dest = dest;
+        dl_status_.current_approx_gb = approx_gb;
+        dl_status_.total_files = 1;
+        dl_status_.status = "downloading";
+    }
+
+    dl_thread_ = std::thread([this, cfg_copy = std::move(cfg_copy), clean_url, dest, clean_fname, approx_gb, cancel_state]() mutable {
+        GenerationScope scope(cancel_state);
+        bool ok = false;
+        bool was_cancelled = false;
+        std::string last_err;
+        try {
+            ok = download_hf_asset(clean_url, dest, "HF Direct (" + clean_fname + ")", approx_gb);
+            if (!ok && cancel_state->cancelled.load()) was_cancelled = true;
+            else if (!ok) last_err = "Failed to download " + clean_fname + " from Hugging Face.";
+            else purge_dram_and_pagecache(cfg_copy.models_dir);
+        } catch (const GenerationCancelled&) {
+            was_cancelled = true;
+        } catch (const std::exception& ex) {
+            last_err = ex.what();
+        }
+        cancel_state->finish();
+        std::lock_guard<std::mutex> lk(dl_mu_);
+        dl_status_.running = false;
+        dl_status_.current_key.clear();
+        dl_status_.current_filename.clear();
+        dl_status_.current_dest.clear();
+        if (was_cancelled) {
+            dl_status_.status = "cancelled";
+            dl_status_.error.clear();
+        } else if (ok) {
+            dl_status_.completed_files = 1;
+            dl_status_.status = "completed";
+            dl_status_.error.clear();
+        } else {
+            dl_status_.status = "error";
+            dl_status_.error = last_err.empty() ? "Direct Hugging Face download failed" : last_err;
+        }
+    });
+
+    return {200, "application/json", "{\"ok\":true,\"status\":\"downloading\",\"dest\":\"" + json::escape(dest.string()) + "\"}"};
+}
+
 BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::string_view raw_path, std::string_view body) {
     std::string method(method_sv);
     std::string path(raw_path);
@@ -356,6 +503,271 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
         run_cmd("xdg-open " + shell_quote(cfg_.models_dir) + " >/dev/null 2>&1 &", true);
 #endif
         return {200, "application/json", "{\"ok\":true}"};
+    }
+
+    // Settings API (Custom paths, Python executable, VRAM chunked offload, HF Token)
+    if (method == "GET" && path == "/api/settings") {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfg_mu_);
+            c = cfg_;
+        }
+        std::ostringstream o;
+        o << "{"
+          << "\"ok\":true,"
+          << "\"lais_dir\":\"" << json::escape(c.lais_dir) << "\","
+          << "\"models_dir\":\"" << json::escape(c.models_dir) << "\","
+          << "\"chats_dir\":\"" << json::escape(c.chats_dir) << "\","
+          << "\"media_out_dir\":\"" << json::escape(c.media_out_dir) << "\","
+          << "\"cache_dir\":\"" << json::escape(c.cache_dir) << "\","
+          << "\"python_dir\":\"" << json::escape(c.python_dir) << "\","
+          << "\"venvs_dir\":\"" << json::escape(c.venvs_dir) << "\","
+          << "\"workspaces_dir\":\"" << json::escape(c.workspaces_dir) << "\","
+          << "\"python_executable\":\"" << json::escape(c.python_executable) << "\","
+          << "\"custom_models_dir\":\"" << json::escape(c.custom_models_dir) << "\","
+          << "\"custom_chats_dir\":\"" << json::escape(c.custom_chats_dir) << "\","
+          << "\"custom_media_out_dir\":\"" << json::escape(c.custom_media_out_dir) << "\","
+          << "\"custom_cache_dir\":\"" << json::escape(c.custom_cache_dir) << "\","
+          << "\"custom_venvs_dir\":\"" << json::escape(c.custom_venvs_dir) << "\","
+          << "\"custom_workspaces_dir\":\"" << json::escape(c.custom_workspaces_dir) << "\","
+          << "\"vram_chunk_offload\":" << (c.vram_chunk_offload ? "true" : "false") << ","
+          << "\"hf_token_set\":" << (!c.hf_token.empty() ? "true" : "false")
+          << "}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && path == "/api/settings") {
+        json::Value j = json::parse(body);
+        if (!j.is_object()) {
+            return {400, "application/json", "{\"ok\":false,\"error\":\"Invalid settings JSON\"}"};
+        }
+        Config updated;
+        {
+            std::lock_guard<std::mutex> lk(cfg_mu_);
+            if (j.get("python_executable"))     cfg_.python_executable     = trim_copy(j.get_string("python_executable", ""));
+            if (j.get("custom_models_dir"))     cfg_.custom_models_dir     = trim_copy(j.get_string("custom_models_dir", ""));
+            if (j.get("custom_chats_dir"))      cfg_.custom_chats_dir      = trim_copy(j.get_string("custom_chats_dir", ""));
+            if (j.get("custom_media_out_dir"))  cfg_.custom_media_out_dir  = trim_copy(j.get_string("custom_media_out_dir", ""));
+            if (j.get("custom_cache_dir"))      cfg_.custom_cache_dir      = trim_copy(j.get_string("custom_cache_dir", ""));
+            if (j.get("custom_venvs_dir"))      cfg_.custom_venvs_dir      = trim_copy(j.get_string("custom_venvs_dir", ""));
+            if (j.get("custom_workspaces_dir")) cfg_.custom_workspaces_dir = trim_copy(j.get_string("custom_workspaces_dir", ""));
+            if (j.get("vram_chunk_offload"))    cfg_.vram_chunk_offload    = j.get_bool("vram_chunk_offload", cfg_.vram_chunk_offload);
+            if (const json::Value* tk = j.get("hf_token"); tk && tk->is_string()) {
+                std::string tval = trim_copy(tk->as_string());
+                if (tval != "__KEEP__") cfg_.hf_token = tval;
+            }
+            cfg_.apply_custom_paths();
+            cfg_.ensure_directories();
+            cfg_.save_config_file();
+            updated = cfg_;
+        }
+        coord_.update_config(updated);
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+
+    // Python Runtime, Venv & Console Management API
+    if (method == "GET" && path == "/api/python/status") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        PythonRuntimeStatus st = inspect_python_runtime(c);
+        auto venvs = list_chat_venvs(c);
+        double total_venv_mb = 0.0;
+        for (const auto& v : venvs) total_venv_mb += v.size_mb;
+
+        std::ostringstream o;
+        o << std::fixed << std::setprecision(2);
+        o << "{"
+          << "\"ok\":true,"
+          << "\"available\":" << (st.available ? "true" : "false") << ","
+          << "\"is_portable\":" << (st.is_portable ? "true" : "false") << ","
+          << "\"is_custom\":" << (st.is_custom ? "true" : "false") << ","
+          << "\"executable_path\":\"" << json::escape(st.executable_path) << "\","
+          << "\"version\":\"" << json::escape(st.version) << "\","
+          << "\"python_dir\":\"" << json::escape(st.python_dir) << "\","
+          << "\"venvs_dir\":\"" << json::escape(st.venvs_dir) << "\","
+          << "\"workspaces_dir\":\"" << json::escape(st.workspaces_dir) << "\","
+          << "\"venv_count\":" << venvs.size() << ","
+          << "\"total_venv_mb\":" << total_venv_mb << ","
+          << "\"venvs\":[";
+        for (std::size_t i = 0; i < venvs.size(); ++i) {
+            if (i) o << ",";
+            o << "{\"chat_id\":\"" << json::escape(venvs[i].chat_id) << "\","
+              << "\"size_mb\":" << venvs[i].size_mb << "}";
+        }
+        o << "]}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && path == "/api/python/install-portable") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        std::string err;
+        bool ok = ensure_portable_python(c, err);
+        if (!ok) {
+            return {500, "application/json", "{\"ok\":false,\"error\":\"" + json::escape(err) + "\"}"};
+        }
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+    if (method == "POST" && path == "/api/python/open-console") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        std::string cid = j.get_string("chat_id", "");
+        std::string err;
+        bool ok = open_python_console(c, cid, err);
+        if (!ok) {
+            return {500, "application/json", "{\"ok\":false,\"error\":\"" + json::escape(err) + "\"}"};
+        }
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+    if (method == "POST" && path == "/api/python/pip") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        std::string cid  = j.get_string("chat_id", "");
+        std::string args = j.get_string("args", "");
+        std::string out;
+        bool ok = run_pip_command(c, cid, args, out);
+        return {200, "application/json",
+                std::string("{\"ok\":") + (ok ? "true" : "false") +
+                ",\"output\":\"" + json::escape(out) + "\"}"};
+    }
+    if (method == "POST" && path == "/api/python/clean-venvs") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        std::string cid = j.get_string("chat_id", "");
+        bool inc_ws = j.get_bool("include_workspaces", true);
+        double freed_mb = 0.0;
+        int removed = 0;
+        clean_chat_venvs(c, cid, inc_ws, freed_mb, removed);
+        std::ostringstream o;
+        o << std::fixed << std::setprecision(2)
+          << "{\"ok\":true,\"removed_count\":" << removed << ",\"freed_mb\":" << freed_mb << "}";
+        return {200, "application/json", o.str()};
+    }
+
+    // Cache Management API
+    if (method == "GET" && path == "/api/cache/status") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        CacheUsageInfo ci = inspect_cache_usage(c);
+        std::ostringstream o;
+        o << std::fixed << std::setprecision(2)
+          << "{\"ok\":true,"
+          << "\"tmp_mb\":" << ci.tmp_mb << ","
+          << "\"hf_mb\":" << ci.hf_mb << ","
+          << "\"pip_mb\":" << ci.pip_mb << ","
+          << "\"vram_chunks_mb\":" << ci.vram_chunks_mb << ","
+          << "\"logs_mb\":" << ci.logs_mb << ","
+          << "\"total_mb\":" << ci.total_mb << "}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && path == "/api/cache/clear") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        double freed_mb = 0.0;
+        clear_cache_data(c, freed_mb);
+        std::ostringstream o;
+        o << std::fixed << std::setprecision(2)
+          << "{\"ok\":true,\"freed_mb\":" << freed_mb << "}";
+        return {200, "application/json", o.str()};
+    }
+
+    // Hugging Face Hub Direct Search, File Browser & Download API
+    if (method == "GET" && path == "/api/hf/search") {
+        std::string q = trim_copy(extract_query_param(raw_path, "q"));
+        if (q.empty()) {
+            return {200, "application/json", "{\"ok\":true,\"results\":[]}"};
+        }
+        std::string api_url = "https://huggingface.co/api/models?search=" + url_encode(q) +
+                              "&limit=20&sort=downloads&direction=-1";
+        std::string cmd = "curl --fail --silent --location --max-time 12 " + shell_quote(api_url) + null_stderr_redirect();
+        std::string raw = capture_cmd(cmd);
+        json::Value arr = json::parse(raw);
+        if (!arr.is_array()) {
+            return {502, "application/json", "{\"ok\":false,\"error\":\"Failed to reach Hugging Face API\"}"};
+        }
+        std::ostringstream o;
+        o << "{\"ok\":true,\"results\":[";
+        bool first = true;
+        for (const auto& item : std::get<json::Array>(arr.v)) {
+            if (!item.is_object()) continue;
+            std::string repo_id = item.get_string("id", item.get_string("modelId", ""));
+            if (repo_id.empty()) continue;
+            if (!first) o << ",";
+            first = false;
+            o << "{"
+              << "\"id\":\"" << json::escape(repo_id) << "\","
+              << "\"downloads\":" << item.get_int("downloads", 0) << ","
+              << "\"likes\":" << item.get_int("likes", 0) << ","
+              << "\"pipeline_tag\":\"" << json::escape(item.get_string("pipeline_tag", "")) << "\","
+              << "\"gated\":" << (item.get_bool("gated", false) ? "true" : "false")
+              << "}";
+        }
+        o << "]}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "GET" && path == "/api/hf/files") {
+        std::string repo = trim_copy(extract_query_param(raw_path, "repo"));
+        if (repo.empty() || repo.find("..") != std::string::npos) {
+            return {400, "application/json", "{\"ok\":false,\"error\":\"Invalid Hugging Face repo\"}"};
+        }
+        std::string api_url = "https://huggingface.co/api/models/" + repo + "/tree/main?recursive=1";
+        std::string cmd = "curl --fail --silent --location --max-time 15 " + shell_quote(api_url) + null_stderr_redirect();
+        std::string raw = capture_cmd(cmd);
+        json::Value arr = json::parse(raw);
+        if (!arr.is_array()) {
+            return {502, "application/json", "{\"ok\":false,\"error\":\"Could not list repository files on Hugging Face\"}"};
+        }
+        std::ostringstream o;
+        o << std::fixed << std::setprecision(2);
+        o << "{\"ok\":true,\"repo\":\"" << json::escape(repo) << "\",\"files\":[";
+        bool first = true;
+        for (const auto& item : std::get<json::Array>(arr.v)) {
+            if (!item.is_object()) continue;
+            if (item.get_string("type", "") != "file") continue;
+            std::string fpath = item.get_string("path", "");
+            std::string low = to_lower_ascii(fpath);
+            if (!(low.ends_with(".gguf") || low.ends_with(".safetensors") ||
+                  low.ends_with(".bin") || low.ends_with(".onnx") || low.ends_with(".ckpt"))) {
+                continue;
+            }
+            double size_bytes = 0.0;
+            if (const json::Value* sz = item.get("size"); sz && sz->is_number()) {
+                size_bytes = sz->as_double(0.0);
+            }
+            if (const json::Value* lfs = item.get("lfs"); lfs && lfs->is_object()) {
+                if (const json::Value* lsz = lfs->get("size"); lsz && lsz->is_number()) {
+                    size_bytes = std::max(size_bytes, lsz->as_double(0.0));
+                }
+            }
+            double gb = size_bytes / (1024.0 * 1024.0 * 1024.0);
+            std::string dl_url = "https://huggingface.co/" + repo + "/resolve/main/" + fpath + "?download=true";
+            if (!first) o << ",";
+            first = false;
+            o << "{"
+              << "\"path\":\"" << json::escape(fpath) << "\","
+              << "\"filename\":\"" << json::escape(fs::path(fpath).filename().string()) << "\","
+              << "\"size_gb\":" << gb << ","
+              << "\"url\":\"" << json::escape(dl_url) << "\""
+              << "}";
+        }
+        o << "]}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && path == "/api/hf/download") {
+        json::Value j = json::parse(body);
+        std::string url      = trim_copy(j.get_string("url", ""));
+        std::string repo     = trim_copy(j.get_string("repo", ""));
+        std::string filepath = trim_copy(j.get_string("file", ""));
+        std::string subdir   = trim_copy(j.get_string("subdir", "llm"));
+        std::string token    = trim_copy(j.get_string("hf_token", ""));
+        double approx_gb     = 0.0;
+        if (const json::Value* g = j.get("approx_gb"); g && g->is_number()) approx_gb = g->as_double(0.0);
+        if (url.empty() && !repo.empty() && !filepath.empty()) {
+            url = "https://huggingface.co/" + repo + "/resolve/main/" + filepath + "?download=true";
+        }
+        std::string fname = filepath.empty() ? "" : fs::path(filepath).filename().string();
+        return start_direct_hf_download(url, fname, subdir, approx_gb, token);
     }
 
     if (method == "POST" && path == "/api/generation/stop") {
@@ -554,8 +966,10 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             }
             std::string tier = j.get_string("tier", default_tier);
 
+            bool python_exec = j.get_bool("python_exec", mode == "coder");
+            std::string file64 = j.get_string("file_base64", "");
             std::string resp = coord_.handle_chat_completion(
-                prompt, sys, mode, thinking, web_search, img64, tier, uncensored, chat_id, att_name);
+                prompt, sys, mode, thinking, web_search, img64, tier, uncensored, chat_id, att_name, python_exec, file64);
             return {200, "application/json", resp};
         }
         if (method == "POST" && path == "/api/generate-image") {
@@ -584,7 +998,8 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
                 j.get_bool("uncensored", cfg_.default_uncensored),
                 static_cast<int64_t>(j.get_int("seed", -1)),
                 j.get_string("chat_id", ""),
-                j.get_string("attached_name", ""));
+                j.get_string("attached_name", ""),
+                static_cast<int>(j.get_int("duration_sec", 0)));
             return {200, "application/json", resp};
         }
         if (method == "POST" && path == "/api/generate-music") {

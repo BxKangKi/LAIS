@@ -14,7 +14,16 @@
   "dram_high_vid_min_mb": 4096,
   "vram_high_mus_min_mb": 11000,
   "dram_high_mus_min_mb": 4096,
+  "vram_chunk_offload": true,
   "cuda_home": "/usr/local/cuda-13.0",
   "rag_search_url": "https://html.duckduckgo.com/html/?q=",
-  "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
+  "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+  "python_executable": "",
+  "custom_models_dir": "",
+  "custom_chats_dir": "",
+  "custom_media_out_dir": "",
+  "custom_cache_dir": "",
+  "custom_venvs_dir": "",
+  "custom_workspaces_dir": "",
+  "hf_token": ""
 }

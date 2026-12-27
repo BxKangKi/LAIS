@@ -1,462 +1,725 @@
+#pragma once
 // ==============================================================================
-// LAIS (Local AI Studio) v3.8.5 - Embedded Local Studio WebUI (Chunked for MSVC)
+// LAIS (Local AI Studio) v3.9.0 - Embedded Local Web UI
+// Chunked into <12KB string_view literals for MSVC C2026 compliance.
 // SPDX-License-Identifier: MIT
 // ==============================================================================
-#pragma once
-
 #include <string>
 #include <string_view>
 
 namespace lais {
 
 inline const std::string& get_webui_html() {
-    static const std::string html = []() {
+    static const std::string kHtml = []() {
         static constexpr std::string_view kChunks[] = {
             R"LAIS_HTML(<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="ko-KR" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%230d1220' stroke='%2338bdf8' stroke-width='3'/%3E%3Crect x='18' y='14' width='10' height='35' rx='3' fill='%2338bdf8'/%3E%3Crect x='18' y='39' width='30' height='10' rx='3' fill='%236366f1'/%3E%3Cpolygon points='43,14 51,22 43,30 35,22' fill='%2322d3ee'/%3E%3C/svg%3E">
-<title>LAIS</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LAIS · 로컬 AI 스튜디오</title>
 <style>
-  :root, html[data-theme="dark"] {
-    --bg: #0b0f19;
-    --panel: #111827;
-    --panel-alt: #0f172a;
-    --sidebar: #0d1322;
-    --border: #1f2937;
-    --input-bg: #0b0f19;
-    --input-border: #374151;
-    --text: #f3f4f6;
-    --text-strong: #ffffff;
-    --muted: #9ca3af;
-    --faint: #6b7280;
-    --accent: #3b82f6;
-    --user-msg-bg: #1e3a8a;
-    --user-msg-border: #2563eb;
-    --user-msg-text: #f8fafc;
-    --think-bg: rgba(15, 23, 42, 0.55);
-    --think-border: rgba(148, 163, 184, 0.22);
-    --think-text: #94a3b8;
-    --high: #8b5cf6;
-    --eco: #10b981;
-    --warn: #f59e0b;
-    --danger: #ef4444;
-    --shadow: rgba(0, 0, 0, 0.5);
-  }
-  html[data-theme="light"] {
-    --bg: #f8fafc;
-    --panel: #ffffff;
-    --panel-alt: #f1f5f9;
-    --sidebar: #f1f5f9;
-    --border: #e2e8f0;
-    --input-bg: #ffffff;
-    --input-border: #cbd5e1;
-    --text: #1e293b;
-    --text-strong: #0f172a;
-    --muted: #475569;
-    --faint: #64748b;
-    --accent: #2563eb;
-    --user-msg-bg: #dbeafe;
-    --user-msg-border: #93c5fd;
-    --user-msg-text: #1e3a8a;
-    --think-bg: #f8fafc;
-    --think-border: #cbd5e1;
-    --think-text: #64748b;
-    --high: #7c3aed;
-    --eco: #059669;
-    --warn: #d97706;
-    --danger: #dc2626;
-    --shadow: rgba(15, 23, 42, 0.12);
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; overflow: hidden;
-    transition: background 0.18s ease, color 0.18s ease;
-  }
-  header {
-    background: var(--panel); border-bottom: 1px solid var(--border);
-    padding: 10px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.02rem; color: var(--text-strong); }
-  .badge {
-    font-size: 0.74rem; padding: 3px 9px; border-radius: 999px; font-weight: 600;
-    background: rgba(59, 130, 246, 0.16); color: var(--accent); border: 1px solid rgba(59, 130, 246, 0.35);
-  }
-  .meters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 0.8rem; }
-  .meter-box { display: flex; flex-direction: column; gap: 3px; min-width: 165px; }
-  .bar-bg { width: 100%; height: 6px; background: var(--border); border-radius: 4px; overflow: hidden; }
-  .bar-fill { height: 100%; background: var(--eco); transition: width 0.25s ease; }
-  .controls {
-    background: var(--panel-alt); border-bottom: 1px solid var(--border);
-    padding: 9px 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 0.83rem;
-  }
-  select, button, input[type="text"], input[type="password"], input[type="number"] {
-    background: var(--input-bg); color: var(--text); border: 1px solid var(--input-border);
-    border-radius: 6px; padding: 6px 10px; font-size: 0.83rem;
-  }
-  button { cursor: pointer; transition: opacity 0.15s ease, transform 0.1s ease; }
-  button:hover { opacity: 0.92; }
-  button:disabled { cursor: wait; opacity: 0.65; }
-  .generation-active .chat-item { pointer-events: none; opacity: 0.65; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.secondary { background: var(--panel-alt); border-color: var(--input-border); color: var(--text); font-weight: 500; }
-  button.danger { background: #7f1d1d; border-color: #991b1b; color: #fecaca; }
-  label.toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
-  /* Safety / Uncensored Pill Toggle */
-  .safety-pill {
-    display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px;
-    font-size: 0.8rem; font-weight: 700; cursor: pointer; user-select: none;
-    transition: all 0.15s ease;
-  }
-  .safety-pill.safe {
-    background: rgba(16, 185, 129, 0.16); color: var(--eco); border: 1px solid rgba(16, 185, 129, 0.45);
-  }
-  .safety-pill.uncensored {
-    background: rgba(245, 158, 11, 0.18); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.5);
-  }
-  .workspace { flex: 1; display: flex; min-height: 0; position: relative; }
-  aside.sidebar {
-    width: 265px; background: var(--sidebar); border-right: 1px solid var(--border);
-    display: flex; flex-direction: column; min-height: 0;
-  }
-  .sidebar-header {
-    padding: 12px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px;
-  }
-  .chat-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
-  .chat-item {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 8px 10px; border-radius: 7px; font-size: 0.83rem; cursor: pointer;
-    color: var(--text); border: 1px solid transparent;
-  }
-  .chat-item:hover { background: rgba(59, 130, 246, 0.08); }
-  .chat-item.active { background: rgba(59, 130, 246, 0.16); border-color: rgba(59, 130, 246, 0.45); font-weight: 600; }
-  .chat-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-del {
-    background: transparent; border: none; color: var(--muted); font-size: 0.85rem; padding: 2px 5px; border-radius: 4px;
-  }
-  .chat-del:hover { color: var(--danger); background: rgba(239, 68, 68, 0.15); }
-  .chat-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-  main { flex: 1; overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
-  .msg { max-width: 900px; padding: 14px 16px; border-radius: 10px; line-height: 1.6; word-break: break-word; }
-  .msg.user {
-    align-self: flex-end; background: var(--user-msg-bg); border: 1px solid var(--user-msg-border);
-    color: var(--user-msg-text); min-width: 240px;
-  }
-  .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); width: 100%; }
-  .route-tag {
-    display: inline-block; font-size: 0.72rem; padding: 2px 8px; border-radius: 4px;
-    margin-bottom: 8px; background: rgba(139, 92, 246, 0.16); color: var(--high); border: 1px solid rgba(139, 92, 246, 0.35);
-    font-weight: 600;
-  }
-  .attach-badge {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem;
-    padding: 3px 9px; border-radius: 6px; background: rgba(16, 185, 129, 0.16);
-    border: 1px solid rgba(16, 185, 129, 0.4); color: var(--eco); margin-bottom: 6px;
-  }
-  /* Collapsible, faint Thinking Process block (Hidden by default) */
-  details.think-box {
-    margin: 4px 0 12px 0; padding: 7px 11px; border-radius: 7px;
-    background: var(--think-bg); border: 1px dashed var(--think-border);
-    color: var(--think-text); font-size: 0.82rem; opacity: 0.82;
-  }
-  details.think-box summary {
-    cursor: pointer; user-select: none; font-weight: 500; color: var(--faint);
-    outline: none; list-style: none; display: flex; align-items: center; gap: 6px;
-  }
-  details.think-box summary::-webkit-details-marker { display: none; }
-  details.think-box summary::before {
-    content: "▸"; display: inline-block; transition: transform 0.15s ease; font-size: 0.85rem;
-  }
-  details.think-box[open] summary::before { transform: rotate(90deg); }
-  .think-content {
-    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--think-border);
-    white-space: pre-wrap; color: var(--think-text); font-size: 0.81rem; line-height: 1.5;
-  }
-  /* Prominent, high-clarity Final Output */
-  .final-output {
-    white-space: pre-wrap; color: var(--text-strong); font-size: 0.96rem; line-height: 1.62; font-weight: 450;
-  }
-  .msg img, .msg video { max-width: 100%; border-radius: 8px; margin-top: 10px; border: 1px solid var(--border); display: block; }
-  .action-bar {
-    margin-top: 11px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.15);
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-  }
-  .act-btn, .dl-link {
-    display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
-    border-radius: 6px; font-size: 0.76rem; font-weight: 600; text-decoration: none;
-    background: var(--panel-alt); color: var(--muted); border: 1px solid var(--input-border);
-    cursor: pointer;
-  }
-  .act-btn:hover { color: var(--text-strong); border-color: var(--accent); }
-  .dl-link {
-    background: rgba(16, 185, 129, 0.15); color: var(--eco); border-color: rgba(16, 185, 129, 0.4);
-  }
-  .dl-link:hover { background: rgba(16, 185, 129, 0.25); }
-  footer {
-    background: var(--panel); border-top: 1px solid var(--border);
-    padding: 10px 18px; display: flex; flex-direction: column; gap: 8px;
-  }
-  .attachment-strip { display: none; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .attachment-chip {
-    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px;
-    border-radius: 999px; font-size: 0.78rem; background: var(--panel-alt); border: 1px solid var(--accent); color: var(--accent);
-  }
-  .attachment-chip button {
-    background: transparent; border: none; color: var(--danger); font-weight: 700; padding: 0 4px; cursor: pointer;
-  }
-  .composer-row { display: flex; gap: 10px; align-items: flex-end; }
-  textarea {
-    flex: 1; background: var(--input-bg); color: var(--text-strong); border: 1px solid var(--input-border);
-    border-radius: 8px; padding: 10px 12px; font-size: 0.94rem; resize: vertical; min-height: 52px; max-height: 180px;
-  }
-  .drop-overlay {
-    display: none; position: fixed; inset: 0; z-index: 900;
-    background: rgba(15, 23, 42, 0.84); border: 3px dashed var(--accent);
-    align-items: center; justify-content: center; flex-direction: column; gap: 10px;
-    color: #93c5fd; font-size: 1.25rem; font-weight: 700; pointer-events: none;
-  }
-  .drop-overlay.active { display: flex; }
-  .modal-backdrop {
-    display: none; position: fixed; inset: 0; z-index: 1000;
-    background: rgba(11, 15, 25, 0.82); backdrop-filter: blur(4px);
-    align-items: center; justify-content: center; padding: 16px;
-  }
-  .modal-backdrop.active { display: flex; }
-  .modal-card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-    width: 100%; max-width: 450px; padding: 22px 24px; box-shadow: 0 18px 40px var(--shadow);
-    display: flex; flex-direction: column; gap: 13px;
-  }
-  .modal-card h2 { margin: 0; font-size: 1.12rem; color: var(--text-strong); }
-  .modal-sub { font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
-  .form-field { display: flex; flex-direction: column; gap: 5px; font-size: 0.82rem; }
-  .form-field label { font-weight: 600; color: var(--text); }
-  .form-field input { width: 100%; padding: 8px 10px; font-size: 0.9rem; }
-  .notice-box {
-    padding: 9px 12px; border-radius: 7px; font-size: 0.8rem; line-height: 1.45;
-)LAIS_HTML",
-            R"LAIS_HTML(    background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--warn);
-  }
-  .err-box {
-    display: none; padding: 8px 11px; border-radius: 6px; font-size: 0.8rem;
-    background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: var(--danger);
-  }
-  .ok-box {
-    display: none; padding: 8px 11px; border-radius: 6px; font-size: 0.8rem;
-    background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: var(--eco);
-  }
+:root {
+  --bg: #0c0f16;
+  --bg-elev: #121722;
+  --panel: #161c29;
+  --panel-2: #1c2435;
+  --border: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.26);
+  --text: #eef2f8;
+  --text-sec: #b4bfd2;
+  --text-muted: #7c8aa3;
+  --text-faint: rgba(148, 163, 184, 0.56);
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --green: #10b981;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --code-bg: #0a0e17;
+  --user-bubble: #1b2842;
+  --user-border: rgba(59, 130, 246, 0.28);
+  --asst-bubble: #131926;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --radius: 12px;
+}
+html[data-theme="light"] {
+  --bg: #f6f8fc;
+  --bg-elev: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #f1f5f9;
+  --border: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.20);
+  --text: #0f172a;
+  --text-sec: #334155;
+  --text-muted: #64748b;
+  --text-faint: rgba(71, 85, 105, 0.58);
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --green: #059669;
+  --amber: #d97706;
+  --red: #dc2626;
+  --code-bg: #f1f5f9;
+  --user-bubble: #eff6ff;
+  --user-border: rgba(37, 99, 235, 0.22);
+  --asst-bubble: #ffffff;
+  --shadow: 0 10px 28px rgba(15, 23, 42, 0.10);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+  font-size: 14px; line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: var(--text); }
+button {
+  cursor: pointer; border: 1px solid var(--border);
+  background: var(--panel-2); border-radius: 8px;
+  padding: 6px 11px; font-size: 12.5px; font-weight: 500;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+button:hover:not(:disabled) { border-color: var(--border-strong); background: var(--accent-soft); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.danger { color: var(--red); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.08); }
+button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.16); }
+button.ghost { background: transparent; border-color: transparent; color: var(--text-sec); }
+button.ghost:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
 
-  .models-card { max-width: 820px; width: 94vw; max-height: 86vh; display: flex; flex-direction: column; gap: 10px; }
-  .model-summary-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--panel-alt); border: 1px solid var(--border); font-size: 0.82rem; color: var(--muted); }
-  .model-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-  .model-chip { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; border: 1px solid var(--border); background: var(--panel-alt); color: var(--text); cursor: pointer; }
-  .model-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .model-dl-banner { display: none; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.4); font-size: 0.82rem; }
-  .model-dl-banner.active { display: flex; }
-  .model-dl-bar-bg { height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
-  .model-dl-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #6366f1); transition: width 0.25s ease; }
-  .model-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; max-height: 52vh; }
-  .model-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel-alt); border: 1px solid var(--border); }
-  .model-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-  .model-title { font-weight: 600; font-size: 0.88rem; color: var(--text-strong); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .model-meta { font-size: 0.77rem; color: var(--muted); word-break: break-all; }
-  .model-tag { font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-  .model-tag.ok { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
-  .model-tag.unc { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24; }
-  .model-tag.std { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #38bdf8; }
-  .model-tag.uni { background: rgba(168, 85, 247, 0.16); border-color: rgba(168, 85, 247, 0.45); color: #c084fc; }
-  .model-actions { display: flex; gap: 6px; flex-shrink: 0; }
-  .model-chk { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
+input[type="text"], input[type="password"], select, textarea {
+  background: var(--bg-elev); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; outline: none;
+  transition: border-color 0.15s;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+
+/* Layout */
+.app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+header.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 8px 16px;
+  background: var(--bg-elev); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; z-index: 10;
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 14.5px; letter-spacing: -0.01em; }
+.brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+.brand-ver { font-size: 11px; font-weight: 500; color: var(--text-faint); padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; }
+
+.meters { display: flex; align-items: center; gap: 14px; font-size: 11.5px; color: var(--text-faint); }
+.meter { display: flex; align-items: center; gap: 6px; }
+.meter-bar { width: 64px; height: 5px; background: var(--panel-2); border-radius: 99px; overflow: hidden; }
+.meter-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s; }
+.meter-fill.warn { background: var(--amber); }
+.meter-fill.crit { background: var(--red); }
+
+.top-actions { display: flex; align-items: center; gap: 7px; }
+.status-pill {
+  font-size: 11.5px; color: var(--text-faint);
+  padding: 3px 9px; border-radius: 99px; background: var(--panel-2);
+}
+
+.workspace { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+
+/* Sidebar */
+aside.sidebar {
+  width: 248px; flex-shrink: 0;
+  background: var(--bg-elev); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.sidebar-head {
+  padding: 12px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border); gap: 8px;
+}
+.sidebar-head span { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.chat-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 3px; }
+.chat-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  color: var(--text-sec); font-size: 13px; border: 1px solid transparent;
+}
+.chat-item:hover { background: var(--panel-2); color: var(--text); }
+.chat-item.active { background: var(--accent-soft); color: var(--text); border-color: var(--user-border); font-weight: 500; }
+.chat-item-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item-del { opacity: 0; padding: 2px 6px; font-size: 11px; border: none; background: transparent; color: var(--text-muted); }
+.chat-item:hover .chat-item-del { opacity: 1; }
+.chat-item-del:hover { color: var(--red); background: rgba(239,68,68,0.12); }
+.chats-empty { padding: 18px 12px; font-size: 12.5px; color: var(--text-faint); text-align: center; }
+
+/* Main chat column */
+main.chat-col { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.messages {
+  flex: 1; overflow-y: auto; padding: 22px 24px 16px;
+  display: flex; flex-direction: column; gap: 18px;
+}
+.messages-inner { width: 100%; max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+.welcome-card {
+  margin: 40px auto 0; max-width: 640px; padding: 26px 28px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+}
+.welcome-card h2 { margin: 0 0 10px; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.welcome-card p { margin: 6px 0; color: var(--text-sec); font-size: 13.5px; }
+
+/* Message bubbles */
+.msg { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
+.msg.user { align-items: flex-end; }
+.msg.assistant { align-items: flex-start; }
+
+.msg-bubble {
+  max-width: 100%; padding: 14px 18px; border-radius: 14px;
+  word-wrap: break-word; overflow-wrap: anywhere;
+}
+.msg.user .msg-bubble {
+  max-width: 82%; background: var(--user-bubble);
+  border: 1px solid var(--user-border); border-bottom-right-radius: 4px;
+}
+.msg.assistant .msg-bubble {
+  width: 100%; background: var(--asst-bubble);
+  border: 1px solid var(--border); border-bottom-left-radius: 4px;
+}
+
+/* Faint engine metadata & reasoning */
+.msg-meta {
+  font-size: 11px; color: var(--text-faint);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 6px; letter-spacing: 0.01em;
+}
+.msg-meta .meta-sep { opacity: 0.45; }
+
+details.think-box {
+  margin: 0 0 10px; padding: 7px 11px;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.04);
+}
+details.think-box summary {
+  cursor: pointer; list-style: none; user-select: none;
+  font-size: 11.5px; color: var(--text-faint); font-weight: 500;
+  display: flex; align-items: center; gap: 6px;
+}
+details.think-box summary::-webkit-details-marker { display: none; }
+details.think-box summary::before { content: "▸"; font-size: 10px; transition: transform 0.15s; }
+details.think-box[open] summary::before { transform: rotate(90deg); }
+.think-content {
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);
+  font-size: 12px; line-height: 1.55; color: var(--text-faint);
+  white-space: pre-wrap; max-height: 320px; overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Readable prose & markdown */
+.msg-body { font-size: 14.5px; line-height: 1.72; color: var(--text); }
+.msg-body p { margin: 0 0 10px; }
+.msg-body p:last-child { margin-bottom: 0; }
+.msg-body h1, .msg-body h2, .msg-body h3 { margin: 14px 0 6px; font-weight: 700; line-height: 1.35; }
+.msg-body h1 { font-size: 18px; }
+.msg-body h2 { font-size: 16px; }
+.msg-body h3 { font-size: 14.5px; }
+.msg-body ul, .msg-body ol { margin: 6px 0 10px; padding-left: 22px; }
+.msg-body li { margin: 3px 0; }
+.msg-body code.inline-code {
+  background: var(--code-bg); border: 1px solid var(--border);
+  border-radius: 5px; padding: 1px 5px; font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.code-block {
+  margin: 10px 0; border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--code-bg);
+}
+.code-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 10px; background: rgba(148, 163, 184, 0.07);
+  border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-faint);
+}
+.code-block pre {
+  margin: 0; padding: 11px 13px; overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; line-height: 1.55; color: var(--text);
+}
+.msg-media { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.msg-media img, .msg-media video { max-width: 100%; max-height: 460px; border-radius: 10px; border: 1px solid var(--border); }
+.msg-media audio { width: 100%; }
+.msg-actions {
+  display: flex; align-items: center; gap: 6px; padding: 0 4px;
+  opacity: 0.72; transition: opacity 0.15s;
+}
+.msg:hover .msg-actions { opacity: 1; }
+.msg-actions button { padding: 3px 8px; font-size: 11.5px; color: var(--text-muted); background: transparent; border-color: transparent; }
+.msg-actions button:hover { background: var(--panel-2); color: var(--text); }
+
+.attach-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px; border-radius: 99px; font-size: 12px;
+  background: var(--accent-soft); color: var(--text); border: 1px solid var(--user-border);
+  margin-bottom: 6px;
+}
+
+/* Composer */
+.composer-wrap {
+  padding: 10px 20px 16px; background: var(--bg);
+  border-top: 1px solid var(--border); flex-shrink: 0;
+}
+.composer {
+  max-width: 860px; margin: 0 auto;
+  background: var(--panel); border: 1px solid var(--border-strong);
+  border-radius: 14px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.composer-controls {
+  display: flex; flex-wrap: wrap; ali)LAIS_HTML",
+            R"LAIS_HTML(gn-items: center; gap: 8px;
+  font-size: 12px; color: var(--text-sec);
+}
+.ctrl-group { display: inline-flex; align-items: center; gap: 5px; }
+.ctrl-group select { padding: 4px 8px; font-size: 12px; border-radius: 7px; }
+.toggle-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border);
+  background: var(--bg-elev); cursor: pointer; font-size: 12px; user-select: none;
+}
+.toggle-pill input { margin: 0; accent-color: var(--accent); }
+.composer-input-row { display: flex; align-items: flex-end; gap: 8px; }
+#promptInput {
+  flex: 1; resize: none; min-height: 44px; max-height: 180px;
+  border: none; background: transparent; padding: 6px 4px;
+  font-size: 14.5px; line-height: 1.55;
+}
+#promptInput:focus { outline: none; }
+.composer-attach-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Drop overlay */
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(12, 15, 22, 0.82); backdrop-filter: blur(4px);
+  display: none; align-items: center; justify-content: center;
+}
+.drop-overlay.visible { display: flex; }
+.drop-box {
+  padding: 36px 48px; border-radius: 18px;
+  border: 2px dashed var(--accent); background: var(--panel); text-align: center;
+}
+
+/* Modals */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(0, 0, 0, 0.58); backdrop-filter: blur(3px);
+  display: none; align-items: center; justify-content: center; padding: 18px;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  width: 100%; max-width: 720px; max-height: 88vh;
+  background: var(--bg-elev); border: 1px solid var(--border-strong);
+  border-radius: 16px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.modal.wide { max-width: 880px; }
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 18px; border-bottom: 1px solid var(--border);
+}
+.modal-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
+.modal-tabs {
+  display: flex; gap: 4px; padding: 8px 16px 0;
+  border-bottom: 1px solid var(--border); background: var(--panel);
+}
+.tab-btn {
+  border: none; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0;
+  background: transparent; color: var(--text-muted); padding: 8px 13px; font-size: 13px;
+}
+.tab-btn.active { color: var(--text); border-bottom-color: var(--accent); background: var(--bg-elev); font-weight: 600; }
+.modal-body { padding: 18px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+.tab-pane { display: none; flex-direction: column; gap: 14px; }
+.tab-pane.active { display: flex; }
+
+.field-row { display: flex; flex-direction: column; gap: 5px; }
+.field-row label { font-size: 12.5px; font-weight: 600; color: var(--text-sec); }
+.field-hint { font-size: 11.5px; color: var(--text-faint); }
+.inline-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inline-row > input[type="text"] { flex: 1; min-width: 180px; }
+
+.card-box {
+  padding: 12px 14px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.console-out {
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px; color: var(--text-sec); white-space: pre-wrap;
+  max-height: 170px; overflow-y: auto; display: none;
+}
+.console-out.visible { display: block; }
+
+.list-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px; border-radius: 9px;
+  background: var(--panel); border: 1px solid var(--border);
+}
+.list-item-info { flex: 1; min-width: 0; }
+.list-item-title { font-weight: 600; font-size: 13px; word-break: break-all; }
+.list-item-sub { font-size: 11.5px; color: var(--text-faint); }
+
+.badge {
+  display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  background: var(--panel-2); color: var(--text-sec); border: 1px solid var(--border);
+}
+.badge.ok { color: var(--green); border-color: rgba(16,185,129,0.35); background: rgba(16,185,129,0.1); }
+.badge.warn { color: var(--amber); border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.1); }
+
+.progress-bar { width: 100%; height: 6px; background: var(--panel-2); border-radius: 99px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.25s; }
+.toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 120;
+  padding: 10px 15px; border-radius: 10px; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.toast.show { opacity: 1; }
+.hidden { display: none !important; }
+
+@media (max-width: 780px) {
+  aside.sidebar { display: none; }
+  .meters { display: none; }
+}
 </style>
 </head>
 <body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" id="statusDot"></span>
+      <span>LAIS</span>
+      <span class="brand-ver">v3.9</span>
+      <span class="status-pill" id="statusText" data-i18n="status.idle">대기 중</span>
+    </div>
+    <div class="meters">
+      <div class="meter">
+        <span data-i18n="status.vram">GPU</span>
+        <div class="meter-bar"><div class="meter-fill" id="vramBar"></div></div>
+        <span id="vramLabel">-</span>
+      </div>
+      <div class="meter">
+        <span data-i18n="status.dram">RAM</span>
+        <div class="meter-bar"><div class="meter-fill" id="dramBar"></div></div>
+        <span id="dramLabel">-</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="releaseMemBtn" data-i18n="memory.release">메모리 해제</button>
+      <button id="modelsOpenBtn" data-i18n="models.open" data-i18n-title="models.tooltip">📦 모델</button>
+      <button id="settingsOpenBtn" data-i18n="settings.open" data-i18n-title="settings.tooltip">⚙️ 설정</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <span data-i18n="chats.title">대화 목록</span>
+        <button id="newChatBtn" class="primary" data-i18n="chats.new">+ 새 대화</button>
+      </div>
+      <div class="chat-list" id="chatList"></div>
+    </aside>
+
+    <main class="chat-col">
+      <div class="messages" id="messagesScroll">
+        <div class="messages-inner" id="messagesInner"></div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="composer-controls">
+            <div class="ctrl-group">
+              <span data-i18n="task.label">작업</span>
+              <select id="taskSelect">
+                <option value="chat" data-i18n="task.chat">대화·추론</option>
+                <option value="coder" data-i18n="task.coder">코딩·Python</option>
+                <option value="image" data-i18n="task.image">이미지 생성</option>
+                <option value="video" data-i18n="task.video">영상 생성</option>
+                <option value="music" data-i18n="task.music">음악·보컬</option>
+              </select>
+            </div>
+            <div class="ctrl-group">
+              <span data-i18n="tier.label">품질</span>
+              <select id="tierSelect">
+                <option value="auto" data-i18n="tier.auto">자동 (VRAM 맞춤)</option>
+                <option value="high" data-i18n="tier.high">고품질</option>
+                <option value="eco" data-i18n="tier.eco">경량 (VRAM 절약)</option>
+              </select>
+            </div>
+            <div class="ctrl-group hidden" id="videoDurationWrap">
+              <span data-i18n="video.duration">영상 길이</span>
+              <select id="videoDurationSelect">
+                <option value="5">5s</option>
+                <option value="15">15s</option>
+                <option value="30" selected>30s</option>
+                <option value="60">60s</option>
+                <option value="90">90s</option>
+                <option value="120">120s</option>
+              </select>
+            </div>
+            <label class="toggle-pill" data-i18n-title="reasoning.tooltip">
+              <input type="checkbox" id="reasoningToggle" checked>
+              <span data-i18n="reasoning.label">추론</span>
+            </label>
+            <label class="toggle-pill" data-i18n-title="python.tooltip">
+              <input type="checkbox" id="pythonExecToggle" checked>
+              <span data-i18n="python.label">Python 실행</span>
+            </label>
+            <label class="toggle-pill">
+              <input type="checkbox" id="searchToggle">
+              <span data-i18n="search.label">웹 검색</span>
+            </label>
+          </div>
+
+          <div id="attachmentPreview" class="hidden"></div>
+
+          <div class="composer-input-row">
+            <textarea id="promptInput" rows="1" data-i18n-placeholder="prompt.placeholder"></textarea>
+            <button id="stopBtn" class="danger hidden" data-i18n="prompt.stop" data-i18n-title="prompt.stop_tooltip">■ 중지</button>
+            <button id="sendBtn" class="primary" data-i18n="prompt.send">보내기</button>
+          </div>
+
+          <div class="composer-attach-row">
+            <div>
+              <input type="file" id="fileInput" class="hidden">
+              <button id="chooseFileBtn" class="ghost" data-i18n="attachment.choose">📎 파일 / ZIP 첨부</button>
+            </div>
+            <span class="field-hint" id="modeIndicator"></span>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
 <div class="drop-overlay" id="dropOverlay">
-  <div><span data-i18n="drop.title">Drop a file here to attach it</span></div>
-  <div style="font-size:0.9rem;color:#cbd5e1;font-weight:400;"><span data-i18n="drop.help">Attach images for visual analysis or text/code files as prompt context.</span></div>
+  <div class="drop-box">
+    <h3 data-i18n="drop.title">파일 또는 프로젝트 압축파일을 여기에 놓으세요</h3>
+    <p class="field-hint" data-i18n="drop.help">ZIP/TAR 프로젝트는 LAIS 가상환경에 자동 압축 해제됩니다.</p>
+  </div>
 </div>
 
-<!-- Settings Modal (Local-Only, No Login) -->
+<!-- Settings Modal -->
 <div class="modal-backdrop" id="settingsModal">
-  <div class="modal-card" style="max-width:440px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <h2 id="settingsModalTitle"><span data-i18n="settings.title">⚙️ Settings</span></h2>
-      <button class="secondary" id="settingsCloseBtn" onclick="closeSettingsModal()" style="padding:3px 9px;">✕</button>
+  <div class="modal">
+    <div class="modal-head">
+      <h3 data-i18n="settings.title">⚙️ 설정</h3>
+      <button class="ghost" id="settingsCloseBtn">✕</button>
     </div>
-
-    <div class="form-field">
-      <label><span data-i18n="settings.theme">Appearance</span></label>
-      <div style="display:flex;gap:8px;">
-        <button type="button" class="secondary" style="flex:1;" onclick="setTheme('dark')"><span data-i18n="theme.dark_mode">🌙 Dark mode</span></button>
-        <button type="button" class="secondary" style="flex:1;" onclick="setTheme('light')"><span data-i18n="theme.light_mode">☀️ Light mode</span></button>
+    <div class="modal-tabs" id="settingsTabs">
+      <button class="tab-btn active" data-tab="general" data-i18n="settings.tab_general">일반</button>
+      <button class="tab-btn" data-tab="paths" data-i18n="settings.tab_paths">저장 경로</button>
+      <button class="tab-btn" data-tab="python" data-i18n="settings.tab_python">Python · 가상환경</button>
+      <button class="tab-btn" data-tab="cache" data-i18n="settings.tab_cache">캐시 · 정리</button>
+    </div>
+    <div class="modal-body">
+      <!-- General Tab -->
+      <div class="tab-pane active" id="tab-general">
+        <div class="field-row">
+          <label data-i18n="language.label">인터페이스 언어</label>
+          <select id="languageSelect" class="ui-language-select">
+            <option value="ko-kr">한국어 (Korean)</option>
+            <option value="en-us">English (US)</option>
+          </select>
+        </div>
+        <div class="field-row">
+   )LAIS_HTML",
+            R"LAIS_HTML(       <label data-i18n="settings.theme">화면 테마</label>
+          <div class="inline-row">
+            <button id="themeDarkBtn" data-i18n="theme.dark_mode">🌙 다크 모드</button>
+            <button id="themeLightBtn" data-i18n="theme.light_mode">☀️ 라이트 모드</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.models">모델 모드</label>
+          <label class="toggle-pill" style="width:fit-content">
+            <input type="checkbox" id="uncensoredToggle">
+            <span id="uncensoredLabel" data-i18n="mode.standard">🛡️ 일반</span>
+          </label>
+        </div>
+        <div class="card-box">
+          <label class="toggle-pill" style="border:none;background:transparent;padding:0">
+            <input type="checkbox" id="vramOffloadToggle" checked>
+            <span style="font-weight:600" data-i18n="settings.vram_offload">VRAM 부족 시 임시파일 청크 오프로드</span>
+          </label>
+          <div class="field-hint" data-i18n="settings.vram_offload_desc">VRAM이 부족할 때 레이어·KV 캐시·영상 청크를 LAIS 임시 폴더로 분산 처리합니다.</div>
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.hf_token">Hugging Face 액세스 토큰 (선택)</label>
+          <input type="password" id="hfTokenInput" data-i18n-placeholder="settings.hf_token_placeholder">
+        </div>
+        <div class="inline-row">
+          <button class="primary" id="saveGeneralBtn" data-i18n="settings.save_general">설정 저장</button>
+        </div>
       </div>
-    </div>
 
-    <div class="form-field">
-      <label><span data-i18n="settings.models">Model mode</span></label>
-      <div style="display:flex;gap:8px;">
-        <button type="button" class="secondary" style="flex:1;" onclick="setUncensoredMode(false)"><span data-i18n="mode.standard">🛡️ Standard</span></button>
-        <button type="button" class="secondary" style="flex:1;" onclick="setUncensoredMode(true)"><span data-i18n="mode.uncensored">🔓 Uncensored</span></button>
+      <!-- Paths Tab -->
+      <div class="tab-pane" id="tab-paths">
+        <div class="field-hint" data-i18n="settings.paths_desc">비워 두면 기본 LAIS 폴더 내부 경로를 사용합니다.</div>
+        <div class="field-row">
+          <label data-i18n="settings.path_models">모델 저장 폴더</label>
+          <input type="text" id="pathModelsInput">
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.path_chats">대화 내용 저장 폴더</label>
+          <input type="text" id="pathChatsInput">
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.path_outputs">생성 결과물 폴더</label>
+          <input type="text" id="pathOutputsInput">
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.path_cache">캐시 데이터 폴더</label>
+          <input type="text" id="pathCacheInput">
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.path_venvs">Python 가상환경 폴더</label>
+          <input type="text" id="pathVenvsInput">
+        </div>
+        <div class="field-row">
+          <label data-i18n="settings.path_workspaces">채팅 작업공간 폴더</label>
+          <input type="text" id="pathWorkspacesInput">
+        </div>
+        <div class="inline-row">
+          <button class="primary" id="savePathsBtn" data-i18n="settings.save_paths">경로 설정 저장</button>
+        </div>
+      </div>
+
+      <!-- Python & Venvs Tab -->
+      <div class="tab-pane" id="tab-python">
+        <div class="card-box">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong data-i18n="settings.python_status">현재 Python 런타임</strong>
+            <span class="badge" id="pyStatusBadge">-</span>
+          </div>
+          <div class="field-hint" id="pyStatusPath">-</div>
+          <div class="inline-row">
+            <button class="primary" id="pyInstallPortableBtn" data-i18n="settings.python_install_portable">⬇ 포터블 Python 설치</button>
+            <button id="pyOpenConsoleBtn" data-i18n="settings.python_open_console">💻 Python / pip 콘솔 열기</button>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <label data-i18n="settings.python_path">Python 실행 파일 경로 (사용자 지정)</label>
+          <div class="inline-row">
+            <input type="text" id="pythonPathInput" data-i18n-placeholder="settings.python_path_placeholder">
+            <button class="primary" id="savePythonPathBtn" data-i18n="settings.save_general">저장</button>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <label style="font-size:12.5px;font-weight:600" data-i18n="settings.python_pip_label">pip 명령 실행 (가상환경)</label>
+          <div class="inline-row">
+            <input type="text" id="pipCmdInput" data-i18n-placeholder="settings.python_pip_placeholder">
+            <button id="pipRunBtn" data-i18n="settings.python_pip_run">실행</button>
+          </div>
+          <pre class="console-out" id="pipConsoleOut"></pre>
+        </div>
+
+        <div class="card-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong data-i18n="settings.python_venvs_title">채팅별 Python 가상환경 관리</strong>
+            <div class="inline-row">
+              <button id="cleanUnusedVenvsBtn" data-i18n="settings.python_clean_unused_venvs">🧹 미사용 정리</button>
+              <button class="danger" id="cleanAllVenvsBtn" data-i18n="settings.python_clean_all_venvs">🧹 전체 정리</button>
+            </div>
+          </div>
+          <div id="venvList" style="display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      </div>
+
+      <!-- Cache Tab -->
+      <div class="tab-pane" id="tab-cache">
+        <div class="card-box">
+          <strong data-i18n="settings.cache_title">캐시 및 임시 파일 정리</strong>
+          <div class="field-hint" data-i18n="settings.cache_desc">임시 다운로드, pip 캐시, Hugging Face 캐시, VRAM 청크 임시파일, 로그를 삭제합니다.</div>
+          <div id="cacheBreakdown" style="display:flex;flex-direction:column;gap:6px"></div>
+          <div class="inline-row">
+            <button class="danger" id="clearCacheBtn" data-i18n="settings.cache_clear">🗑 캐시 데이터 삭제</button>
+            <button id="refreshCacheBtn" data-i18n="models.refresh">↻ 새로고침</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Model Manager & Downloader Modal -->
+<!-- Model Manager Modal -->
 <div class="modal-backdrop" id="modelsModal">
-  <div class="modal-card models-card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-      <h2><span data-i18n="models.title">📦 Model Manager</span></h2>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <button type="button" class="secondary" onclick="openModelsFolder()" style="padding:4px 10px;font-size:0.8rem;"><span data-i18n="models.open_folder">📂 Open folder</span></button>
-        <button type="button" class="secondary" onclick="refreshModelsCatalog()" style="padding:4px 10px;font-size:0.8rem;"><span data-i18n="models.refresh">↻ Refresh</span></button>
-        <button type="button" class="secondary" onclick="closeModelsModal()" style="padding:3px 9px;">✕</button>
+  <div class="modal wide">
+    <div class="modal-head">
+      <h3 data-i18n="models.title">📦 모델 관리</h3>
+      <div class="inline-row">
+        <button id="modelsOpenFolderBtn" data-i18n="models.open_folder">📂 폴더 열기</button>
+        <button id="modelsRefreshBtn" data-i18n="models.refresh">↻ 새로고침</button>
+        <button class="ghost" id="modelsCloseBtn">✕</button>
       </div>
     </div>
+    <div class="modal-tabs" id="modelsTabs">
+      <button class="tab-btn active" data-tab="catalog" data-i18n="models.tab_catalog">기본 카탈로그</button>
+      <button class="tab-btn" data-tab="hf" data-i18n="models.tab_hf">🤗 Hugging Face 직접 다운로드</button>
+    </div>
+    <div class="modal-body">
+      <div id="dlProgressBox" class="card-box hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span id="dlProgressText" style="font-size:12.5px;font-weight:600">-</span>
+          <button class="danger" id="dlCancelBtn" data-i18n="models.cancel">■ 취소</button>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="dlProgressFill"></div></div>
+      </div>
 
-    <div class="model-summary-bar">
-      <span id="modelsSummaryText">Loading catalog...</span>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:0.78rem;color:var(--text);">
-          <input type="checkbox" id="selectAllModelsChk" class="model-chk" onchange="toggleSelectAllVisibleModels(this.checked)">
-          <span data-i18n="models.select_all">Select all</span>
-        </label>
-        <button type="button" class="primary" id="installSelectedBtn" onclick="startSelectedModelsInstall()" disabled style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_selected">⬇ Install Selected</span></button>
-        <button type="button" class="secondary" id="installAllBtn" onclick="startInstallAllModels()" style="padding:4px 10px;font-size:0.78rem;"><span data-i18n="models.install_all">⬇ Install All</span></button>
+      <!-- Catalog Tab -->
+      <div class="tab-pane active" id="mtab-catalog">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="field-hint" id="modelsSummary">-</span>
+          <div class="inline-row">
+            <button id="modelsInstallAllBtn" data-i18n="models.install_all">⬇ 전체 설치</button>
+          </div>
+        </div>
+        <div id="catalogList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+
+      <!-- Hugging Face Direct Tab -->
+      <div class="tab-pane" id="mtab-hf">
+        <div class="inline-row">
+          <input type="text" id="hfSearchInput" data-i18n-placeholder="models.hf_search_placeholder">
+          <select id="hfSubdirSelect" style="width:120px">
+            <option value="llm">llm</option>
+            <option value="image">image</option>
+            <option value="video">video</option>
+            <option value="music">music</option>
+            <option value="hf">hf</option>
+          </select>
+          <button class="primary" id="hfSearchBtn" data-i18n="models.hf_search_btn">검색</button>
+        </div>
+        <div id="hfResultsList" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div id="hfFilesBox" class="card-box hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong id="hfSelectedRepo">-</strong>
+            <button class="ghost" id="hfFilesCloseBtn">✕</button>
+          </div>
+          <div id="hfFilesList" style="display:flex;flex-direction:column;gap:6px"></div>
+        </div>
       </div>
     </div>
-
-    <div class="model-dl-banner" id="modelDownloadBanner">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <strong id="modelDlTitle">Downloading...</strong>
-        <button type="button" class="danger" onclick="cancelModelInstall()" style="padding:3px 9px;font-size:0.76rem;"><span data-i18n="models.cancel">■ Cancel</span></button>
-      </div>
-      <div class="model-dl-bar-bg"><div class="model-dl-bar-fill" id="modelDlBar"></div></div>
-      <div id="modelDlMeta" style="font-size:0.76rem;color:var(--muted);"></div>
-    </div>
-
-    <div class="model-filters" id="modelFilterBar">
-      <button type="button" class="model-chip active" data-filter="all" onclick="setModelFilter('all')">All</button>
-      <button type="button" class="model-chip" data-filter="installed" onclick="setModelFilter('installed')">Installed</button>
-      <button type="button" class="model-chip" data-filter="llm" onclick="setModelFilter('llm')">Chat / LLM</button>
-      <button type="button" class="model-chip" data-filter="coder" onclick="setModelFilter('coder')">Coder</button>
-      <button type="button" class="model-chip" data-filter="image" onclick="setModelFilter('image')">Image</button>
-      <button type="button" class="model-chip" data-filter="video" onclick="setModelFilter('video')">Video</button>
-      <button type="button" class="model-chip" data-filter="music" onclick="setModelFilter('music')">Music</button>
-      <button type="button" class="model-chip" data-filter="standard" onclick="setModelFilter('standard')">Standard</button>
-      <button type="button" class="model-chip" data-filter="uncensored" onclick="setModelFilter('uncensored')">Uncensored</button>
-      <button type="button" class="model-chip" data-filter="universal" onclick="setModelFilter('universal')">Universal</button>
-    </div>
-
-    <div class="model-list" id="modelsList"></div>
   </div>
 </div>
 
-<header>
-  <div class="brand">
-    <svg width="20" height="20" viewBox="0 0 64 64" style="vertical-align:middle;margin-right:6px;"><rect x="4" y="4" width="56" height="56" rx="14" fill="#0d1220" stroke="#38bdf8" stroke-width="3"/><rect x="18" y="14" width="10" height="35" rx="3" fill="#38bdf8"/><rect x="18" y="39" width="30" height="10" rx="3" fill="#6366f1"/><polygon points="43,14 51,22 43,30 35,22" fill="#22d3ee"/></svg><span>LAIS v3.8 • Local AI Studio</span>
-    <span class="badge" id="activeModelBadge"><span data-i18n="status.idle">Idle</span></span>
-  </div>
-  <div class="meters">
-    <select class="ui-language-select" aria-label="Interface language" data-i18n-aria-label="language.label" onchange="changeUiLanguage(this.value)"><option value="en-us">English</option><option value="ko-kr">한국어</option></select>
-    <div class="meter-box">
-      <div style="display:flex;justify-content:space-between;"><span><span data-i18n="status.vram">GPU memory (16 GB)</span></span><span id="vramText">-- / -- MB</span></div>
-      <div class="bar-bg"><div class="bar-fill" id="vramBar" style="width:10%"></div></div>
-    </div>
-    <div class="meter-box">
-      <div style="display:flex;justify-content:space-between;"><span><span data-i18n="status.dram">System memory (32 GB)</span></span><span id="dramText">-- / -- MB</span></div>
-      <div class="bar-bg"><div class="bar-fill" id="dramBar" style="width:10%"></div></div>
-    </div>
-    <button class="secondary" id="themeBtn" onclick="toggleTheme()" title="Switch light / dark appearance" data-i18n-title="theme.toggle"><span data-i18n="theme.light">☀️ Light</span></button>
-    <button class="secondary" id="modelsBtn" onclick="openModelsModal()" title="Manage & download local AI models" data-i18n-title="models.tooltip"><span data-i18n="models.open">📦 Models</span></button>
-    <button class="secondary" onclick="openSettingsModal()" title="Open settings" data-i18n-title="settings.tooltip"><span data-i18n="settings.open">⚙️ Settings</span></button>
-    <button class="danger" onclick="purgeMemory()"><span data-i18n="memory.release">Release memory</span></button>
-  </div>
-</header>
-
-<div class="controls">
-  <label><span data-i18n="task.label">Task:</span>
-    <select id="taskMode">
-      <option value="chat" data-i18n="task.chat">Chat / reasoning</option>
-      <option value="coder" data-i18n="task.coder">Coding</option>
-      <option value="image" data-i18n="task.image">Image generation</option>
-      <option value="video" data-i18n="task.video">Video generation</option>
-      <option value="music" data-i18n="task.music">Music / vocals</option>
-    </select>
-  </label>
-
-  <label class="safety-pill safe" id="safetyPillLabel" title="Select separate standard or uncensored model pipelines." data-i18n-title="mode.tooltip">
-)LAIS_HTML",
-            R"LAIS_HTML(    <input type="checkbox" id="uncensoredToggle" onchange="onUncensoredCheckboxChange()" style="margin:0;">
-    <span id="safetyPillText"><span data-i18n="mode.standard">🛡️ Standard</span></span>
-  </label>
-
-  <label class="toggle" title="Enable the model’s reasoning mode." data-i18n-title="reasoning.tooltip">
-    <input type="checkbox" id="reasoningToggle">
-    <strong><span data-i18n="reasoning.label">Reasoning</span></strong>
-  </label>
-
-  <label><span data-i18n="tier.label">Quality:</span>
-    <select id="tierSelect">
-      <option value="auto" data-i18n="tier.auto">Auto (quality within available VRAM)</option>
-      <option value="high" data-i18n="tier.high">High (Eco fallback if needed)</option>
-      <option value="eco" data-i18n="tier.eco">Eco (lower VRAM use)</option>
-    </select>
-  </label>
-
-  <label class="toggle">
-    <input type="checkbox" id="webSearchToggle">
-    <span><span data-i18n="search.label">Web search</span></span>
-  </label>
-
-  <label><span data-i18n="attachment.label">Attachment:</span>
-    <input type="file" id="fileInput" style="display:none;"><button type="button" class="secondary" onclick="document.getElementById('fileInput').click()" data-i18n="attachment.choose">Choose file</button>
-  </label>
-</div>
-
-<div class="workspace">
-  <aside class="sidebar">
-    <div class="sidebar-header">
-      <strong style="font-size:0.85rem;"><span data-i18n="chats.title">Saved conversations</span></strong>
-      <button class="primary" id="newChatButton" onclick="startNewChat()" style="padding:4px 9px;font-size:0.78rem;"><span data-i18n="chats.new">+ New conversation</span></button>
-    </div>
-    <div class="chat-list" id="chatList"></div>
-  </aside>
-
-  <div class="chat-pane">
-    <main id="chatStream"></main>
-
-    <footer>
-      <div class="attachment-strip" id="attachmentStrip">
-        <span class="attachment-chip">
-          <span id="attachmentLabel">Attached: file</span>
-          <button type="button" onclick="clearAttachment()" title="Remove attachment" data-i18n-title="attachment.remove">&times;</button>
-        </span>
-      </div>
-      <div class="composer-row">
-        <textarea id="promptInput" placeholder="Write in any language or drop a file. Enter sends; Shift+Enter adds a line." data-i18n-placeholder="prompt.placeholder"></textarea>
-        <button id="sendButton" type="button" class="primary" onclick="handleSendButton()" style="height:52px;padding:0 22px;" aria-label="Send" data-i18n-aria-label="prompt.send"><span id="sendButtonLabel" data-i18n="prompt.send">Send</span></button>
-      </div>
-    </footer>
-  </div>
-</div>
+<div class="toast" id="toast"></div>
 
 <script>
-// In-process native IPC bridge (Windows WebView2 & Ubuntu WebKitGTK) — zero HTTP server.
+// Native IPC bridge (Windows WebView2 & Linux WebKitGTK) — zero HTTP server.
 (function() {
-  const hasWinBridge = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
-  const hasGtkBridge = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lais);
-  if (!hasWinBridge && !hasGtkBridge) return;
-
+  const hasWin = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  const hasGtk = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lais);
+  if (!hasWin && !hasGtk) return;
   const pending = new Map();
   let nextId = 1;
-
   window.__laisOnBridgeResponse = function(msg) {
-    if (typeof msg === 'string') {
-      try { msg = JSON.parse(msg); } catch { return; }
-    }
+    if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch { return; } }
     if (!msg || !pending.has(msg.id)) return;
     const entry = pending.get(msg.id);
     pending.delete(msg.id);
@@ -464,1042 +727,887 @@ inline const std::string& get_webui_html() {
     const bodyText = typeof msg.body === 'string' ? msg.body : JSON.stringify(msg.body ?? {});
     entry.resolve({
       ok: status >= 200 && status < 300,
-      status: status,
-      headers: { get: (k) => k && k.toLowerCase() === 'content-type' ? (msg.content_type || 'application/json') : null },
+      status,
+      headers: { get: k => k && k.toLowerCase() === 'content-type' ? (msg.content_type || 'application/json') : null },
       text: async () => bodyText,
       json: async () => JSON.parse(bodyText || '{}')
     });
   };
-
-  if (hasWinBridge) {
-    window.chrome.webview.addEventListener('message', (ev) => window.__laisOnBridgeResponse(ev.data));
-  }
-
+  if (hasWin) window.chrome.webview.addEventListener('message', ev => window.__laisOnBridgeResponse(ev.data));
   const origFetch = window.fetch ? window.fetch.bind(window) : null;
   window.fetch = function(input, init) {
     const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
     let path = url;
-    try {
-      const u = new URL(url, window.location.href);
-      path = u.pathname + u.search;
-    } catch {}
+    try { const u = new URL(url, window.location.href); path = u.pathname + u.search; } catch {}
     if (path.startsWith('/api/') || path.startsWith('/v1/') || path === '/health') {
       const id = String(nextId++);
       const method = (init && init.method ? init.method : 'GET').toUpperCase();
       const body = (init && typeof init.body === 'string') ? init.body : '';
       const payload = JSON.stringify({ id, method, path, body });
-      return new Promise((resolve) => {
+      return new Promise(resolve => {
         pending.set(id, { resolve });
-        if (hasWinBridge) window.chrome.webview.postMessage(payload);
+        if (hasWin) window.chrome.webview.postMessage(payload);
         else window.webkit.messageHandlers.lais.postMessage(payload);
       });
     }
-    return origFetch ? origFetch(input, init) : Promise.reject(new Error('Unsupported fetch target'));
+    return origFetch ? origFetch(input, init) : Promise.reject(new Error('Unsupported fetch'));
   };
 })();
-// Language bundles affect interface strings only; never mutate model prompts or messages.
-const FALLBACK_UI_EN = {"drop.title":"Drop a file here to attach it","drop.help":"Attach images for visual analysis or text/code files as prompt context.","settings.title":"⚙️ Settings","settings.theme":"Appearance","theme.dark_mode":"🌙 Dark mode","theme.light_mode":"☀️ Light mode","settings.models":"Model mode","mode.standard":"🛡️ Standard","mode.uncensored":"🔓 Uncensored","status.idle":"Idle","status.vram":"GPU memory (16 GB)","status.dram":"System memory (32 GB)","theme.light":"☀️ Light","settings.open":"⚙️ Settings","memory.release":"Release memory","task.label":"Task:","task.chat":"Chat / reasoning","task.coder":"Coding","task.image":"Image generation","task.video":"Video generation","task.music":"Music / vocals","reasoning.label":"Reasoning","tier.label":"Quality:","tier.auto":"Auto (quality within available VRAM)","tier.high":"High (Eco fallback if needed)","tier.eco":"Eco (lower VRAM use)","search.label":"Web search","attachment.label":"Attachment:","chats.title":"Saved conversations","chats.new":"+ New conversation","prompt.send":"Send","prompt.placeholder":"Write in any language or drop a file. Enter sends; Shift+Enter adds a line.","theme.toggle":"Switch light / dark appearance","settings.tooltip":"Open settings","mode.tooltip":"Select separate standard or uncensored model pipelines.","reasoning.tooltip":"Enable the model’s reasoning mode.","attachment.remove":"Remove attachment","language.label":"Interface language","attachment.choose":"Choose file","app.title":"LAIS · Local AI Studio","theme.dark":"🌙 Dark","welcome.title":"LAIS · Separate model modes · Multilingual","welcome.models":"Choose a standard or uncensored pipeline. Each mode keeps its own model assignments; it does not fall back to the other mode.","welcome.language":"Interface language changes only the interface. You can continue to write to the models in any supported language.","welcome.tools":"Attach images or files, inspect reasoning, copy results or branch a conversation.","copy.done":"✓ Copied","copy.prompt":"📋 Copy prompt","copy.result":"📋 Copy result","attachment.image":"Image: {name}","attachment.file":"File: {name}","attachment.badge":"Attached: {name}","chats.empty":"No saved conversations yet.","chats.count":"{title} ({count} messages)","chats.delete":"Delete conversation","thinking.show":"💭 Show reasoning","branch.here":"🌿 Branch here","branch.tooltip":"Create a new conversation from this message","branch.edit":"✏️ Edit and branch","branch.edit_tooltip":"Start a branch before this prompt and edit it","download.file":"⬇ Download ({name})","prompt.analyze_file":"Please analyze the attached file.","prompt.analyze_image":"Describe and analyze this image.","prompt.attached":"[Attached: {name}]","request.pending":"Selecting a model and generating a response…","request.empty":"No response returned.","request.failed":"Request failed: {error}","status.routing":"Preparing","status.error":"Error","prompt.stop":"■ Stop generating","prompt.stopping":"Stopping…","prompt.stop_tooltip":"Stop the current generation","request.stopping":"Stopping generation…","request.stopped":"Generation stopped.","request.stop_failed":"Could not stop generation: {error}. Please try again.","models.open":"📦 Models","models.tooltip":"Download and manage local AI models","models.title":"📦 Model Manager","models.open_folder":"📂 Open folder","models.refresh":"↻ Refresh","models.cancel":"■ Cancel","models.download":"⬇ Download","models.delete":"🗑 Delete","models.installed":"Installed","models.not_installed":"Not installed","models.downloading":"Downloading…","models.summary":"{installed} / {total} installed · {disk} GB on disk","models.confirm_delete":"Delete installed model '{name}' from disk?","models.select_all":"Select all","models.install_selected":"⬇ Install Selected","models.install_selected_n":"⬇ Install Selected ({count} · ~{gb} GB)","models.install_all":"⬇ Install All","models.confirm_install_all":"Download all {count} remaining model(s) (~{gb} GB)?","models.safety_standard":"Standard","models.safety_uncensored":"Uncensored","models.safety_universal":"Universal"};
-const GENERATION_UI_KO = {"prompt.stop":"■ 생성 중지","prompt.stopping":"중지 중…","prompt.stop_tooltip":"현재 생성 작업 중지","request.stopping":"생성 작업을 중지하고 있습니다…","request.stopped":"생성을 중지했습니다.","request.stop_failed":"생성 중지 실패: {error}. 다시 시도해 주세요."};
-let uiStrings = {...FALLBACK_UI_EN};
-let currentUiLanguage = 'en-us';
-let languageRequestId = 0;
-function tUi(key, values = {}) {
-  const template = uiStrings[key] || FALLBACK_UI_EN[key] || key;
-  return template.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g, (whole, name) =>
-    Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole);
+
+const FALLBACK_EN = {
+  "app.title":"LAIS · Local AI Studio","status.idle":"Idle","status.routing":"Working","status.error":"Error",
+  "welcome.title":"LAIS · Local AI Works)LAIS_HTML",
+            R"LAIS_HTML(pace","welcome.models":"Supports standard/uncensored pipelines and direct Hugging Face downloads.",
+  "welcome.language":"Language, theme, custom paths, Python venvs, and cache live in ⚙️ Settings.",
+  "welcome.tools":"Drop a ZIP/TAR project archive to auto-extract and run Python inside an isolated LAIS venv.",
+  "chats.empty":"No saved conversations yet.","thinking.show":"Reasoning & execution trace",
+  "copy.prompt":"Copy","copy.result":"Copy","copy.done":"✓ Copied","branch.here":"Branch","branch.edit":"Edit & branch",
+  "request.pending":"Generating response…","request.stopped":"Generation stopped.","settings.saved":"Settings saved.",
+  "models.hf_empty":"No results found.","models.hf_downloading":"Download started"
+};
+let uiStrings = {...FALLBACK_EN};
+let currentLang = localStorage.getItem('lais_lang') || 'ko-kr';
+let currentChatId = '';
+let currentMessages = [];
+let attachedFile = null; // { name, isImage, isBinary, data }
+let isBusy = false;
+let currentSettings = {};
+let dlPollTimer = null;
+
+function tUi(key, vars = {}) {
+  const tpl = uiStrings[key] || FALLBACK_EN[key] || key;
+  return tpl.replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 }
-function applyUiLanguage() {
-  document.documentElement.lang = currentUiLanguage === 'ko-kr' ? 'ko-KR' : 'en-US';
-  document.title = tUi('app.title');
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    let values = {};
-    try { values = JSON.parse(el.dataset.i18nVars || '{}'); } catch (_) {}
-    el.textContent = tUi(el.dataset.i18n, values);
-  });
-  for (const attr of ['placeholder', 'title', 'aria-label']) {
-    document.querySelectorAll('[data-i18n-' + attr + ']').forEach(el =>
-      el.setAttribute(attr, tUi(el.getAttribute('data-i18n-' + attr))));
-  }
-  document.querySelectorAll('.ui-language-select').forEach(el => { el.value = currentUiLanguage; });
-  setTheme(document.documentElement.getAttribute('data-theme') || 'dark');
-  setUncensoredMode(document.getElementById('uncensoredToggle').checked);
-  updateAttachmentUI();
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
 }
-async function changeUiLanguage(code) {
-  code = code === 'ko-kr' ? 'ko-kr' : 'en-us';
-  const requestId = ++languageRequestId;
-  let bundle;
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtBytes(b) {
+  const n = Number(b || 0);
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + ' GB';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + ' KB';
+  return n + ' B';
+}
+
+async function loadLanguage(lang) {
+  currentLang = (lang === 'en-us') ? 'en-us' : 'ko-kr';
+  localStorage.setItem('lais_lang', currentLang);
   try {
-    const response = await fetch('/api/locales/' + code, {cache:'no-store'});
-    if (!response.ok) throw new Error('Language bundle unavailable');
-    bundle = await response.json();
-    if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) throw new Error('Invalid language bundle');
-  } catch (error) {
-    console.warn(error);
-    code = 'en-us'; bundle = FALLBACK_UI_EN;
+    const r = await fetch('/api/locales/' + currentLang);
+    if (r.ok) uiStrings = {...FALLBACK_EN, ...(await r.json())};
+  } catch {}
+  document.documentElement.lang = currentLang === 'ko-kr' ? 'ko-KR' : 'en-US';
+  document.title = tUi('app.title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tUi(el.dataset.i18n); });
+  for (const attr of ['placeholder', 'title']) {
+    document.querySelectorAll('[data-i18n-' + attr + ']').forEach(el => {
+      el.setAttribute(attr, tUi(el.getAttribute('data-i18n-' + attr)));
+    });
   }
-  if (requestId !== languageRequestId) return;
-  uiStrings = {...FALLBACK_UI_EN, ...(code === 'ko-kr' ? GENERATION_UI_KO : {})};
-  for (const [key, value] of Object.entries(bundle)) if (typeof value === 'string') uiStrings[key] = value;
-  currentUiLanguage = code;
-  try { localStorage.setItem('lais_ui_language', code); } catch (_) {}
-  setCookie('lais_ui_language', code, 365);
-  applyUiLanguage();
-}
-)LAIS_HTML",
-            R"LAIS_HTML(async function initializeUiLanguage() {
-  let saved;
-  try { saved = localStorage.getItem('lais_ui_language'); } catch (_) {}
-  saved = saved || getCookie('lais_ui_language');
-  const selected = saved || ((navigator.language || '').toLowerCase().startsWith('ko') ? 'ko-kr' : 'en-us');
-  await changeUiLanguage(selected);
-}
-
-// ==============================================================================
-// 1. Cookie, Theme (Dark/White) & Content Filter (Safe/Uncensored) Management
-// ==============================================================================
-function setCookie(name, value, days) {
-  let expires = "";
-  if (days) {
-    const d = new Date();
-    d.setTime(d.getTime() + (days * 24 * 60 * 60 * 1000));
-    expires = "; expires=" + d.toUTCString();
-  }
-  document.cookie = name + "=" + encodeURIComponent(value || "") + expires + "; path=/; SameSite=Lax";
-}
-
-function getCookie(name) {
-  const eq = name + "=";
-  const parts = document.cookie.split(';');
-  for (let p of parts) {
-    p = p.trim();
-    if (p.indexOf(eq) === 0) return decodeURIComponent(p.substring(eq.length));
-  }
-  return "";
+  document.getElementById('languageSelect').value = currentLang;
+  updateModeIndicator();
+  if (!currentMessages.length) renderMessages();
 }
 
 function setTheme(theme) {
-  const t = (theme === 'light') ? 'light' : 'dark';
+  const t = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', t);
-  setCookie('lais_theme', t, 365);
-  const btn = document.getElementById('themeBtn');
-  if (btn) btn.textContent = (t === 'dark') ? tUi('theme.light') : tUi('theme.dark');
+  localStorage.setItem('lais_theme', t);
+  document.getElementById('themeDarkBtn').classList.toggle('primary', t === 'dark');
+  document.getElementById('themeLightBtn').classList.toggle('primary', t === 'light');
 }
 
-function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-  setTheme(cur === 'dark' ? 'light' : 'dark');
+function updateModeIndicator() {
+  const unc = document.getElementById('uncensoredToggle').checked;
+  const lbl = document.getElementById('uncensoredLabel');
+  lbl.textContent = tUi(unc ? 'mode.uncensored' : 'mode.standard');
+  document.getElementById('modeIndicator').textContent = tUi(unc ? 'mode.uncensored' : 'mode.standard');
 }
 
-function setUncensoredMode(isUncensored) {
-  const cb = document.getElementById('uncensoredToggle');
-  const pill = document.getElementById('safetyPillLabel');
-  const txt = document.getElementById('safetyPillText');
-  const unc = !!isUncensored;
-  if (cb) cb.checked = unc;
-  if (pill) {
-    pill.className = unc ? 'safety-pill uncensored' : 'safety-pill safe';
-  }
-  if (txt) {
-    txt.textContent = unc ? tUi('mode.uncensored') : tUi('mode.standard');
-  }
-  setCookie('lais_uncensored', unc ? '1' : '0', 365);
-}
-
-function onUncensoredCheckboxChange() {
-  const cb = document.getElementById('uncensoredToggle');
-  setUncensoredMode(cb && cb.checked);
-}
-
-(function initBrowserPreferencesFromCookies() {
-  const savedTheme = getCookie('lais_theme');
-  setTheme(savedTheme === 'light' ? 'light' : 'dark');
-  const savedUnc = getCookie('lais_uncensored');
-  setUncensoredMode(savedUnc === '1');
-})();
-
-// ==============================================================================
-// 2. Settings & Model Manager Workflow (Local-Only, No Login)
-// ==============================================================================
-function openSettingsModal() {
-  document.getElementById('settingsModal').classList.add('active');
-}
-
-function closeSettingsModal() {
-  document.getElementById('settingsModal').classList.remove('active');
-}
-
-let cachedModelsData = null;
-let currentModelFilter = 'all';
-let modelsPollTimer = null;
-const selectedModelKeys = new Set();
-
-function openModelsModal() {
-  document.getElementById('modelsModal').classList.add('active');
-  refreshModelsCatalog();
-  if (!modelsPollTimer) {
-    modelsPollTimer = setInterval(refreshModelsCatalog, 1500);
-  }
-}
-
-function closeModelsModal() {
-  document.getElementById('modelsModal').classList.remove('active');
-  if (modelsPollTimer && !(cachedModelsData && cachedModelsData.active_download && cachedModelsData.active_download.running)) {
-    clearInterval(modelsPollTimer);
-    modelsPollTimer = null;
-  }
-}
-
-function setModelFilter(filter) {
-  currentModelFilter = filter;
-  document.querySelectorAll('#modelFilterBar .model-chip').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.filter === filter);
-  });
-  renderModelsList();
-}
-
-async function refreshModelsCatalog() {
-  try {
-    const r = await fetch('/api/models');
-    if (!r.ok) return;
-    cachedModelsData = await r.json();
-    renderModelsList();
-    const modalOpen = document.getElementById('modelsModal').classList.contains('active');
-    const dlRunning = cachedModelsData.active_download && cachedModelsData.active_download.running;
-    if (!modalOpen && !dlRunning && modelsPollTimer) {
-      clearInterval(modelsPollTimer);
-      modelsPollTimer = null;
+// Lightweight safe Markdown renderer with code copy buttons
+function renderMarkdown(md) {
+  const src = String(md || '');
+  const parts = src.split(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g);
+  let out = '';
+  for (let i = 0; i < parts.length; i += 3) {
+    const text = parts[i] || '';
+    if (text) {
+      let h = escHtml(text);
+      h = h.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+      h = h.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+      h = h.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+      h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      h = h.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:var(--accent)">$1</a>');
+      const paras = h.split(/\n{2,}/).map(p => {
+        const trimmed = p.trim();
+        if (!trimmed) return '';
+        if (/^<h[1-3]>/.test(trimmed)) return trimmed;
+        return '<p>' + trimmed.replace(/\n/g, '<br>') + '</p>';
+      }).join('');
+      out += paras;
     }
-  } catch (e) {}
-}
-
-function renderModelsList() {
-  if (!cachedModelsData) return;
-  const d = cachedModelsData;
-  const sumEl = document.getElementById('modelsSummaryText');
-  if (sumEl) {
-    sumEl.textContent = tUi('models.summary', {
-      installed: String(d.installed_count || 0),
-      total: String(d.total_count || 0),
-      disk: Number(d.disk_used_gb || 0).toFixed(2)
-    });
-  }
-
-  const dl = d.active_download || {};
-  const banner = document.getElementById('modelDownloadBanner');
-  if (banner) {
-    if (dl.running) {
-      banner.classList.add('active');
-      document.getElementById('modelDlTitle').textContent =
-        `${tUi('models.downloading')} ${dl.current_key || dl.selector || ''} (${dl.completed_files || 0}/${dl.total_files || 1})`;
-      const pct = Math.max(2, Math.min(100, Number(dl.progress_pct || 0)));
-      document.getElementById('modelDlBar').style.width = pct + '%';
-      const dlMb = Number(dl.downloaded_mb || 0).toFixed(0);
-      const expMb = Number(dl.expected_mb || 0).toFixed(0);
-      document.getElementById('modelDlMeta').textContent =
-        `${dl.current_filename || ''} · ${dlMb} MB / ~${expMb} MB (${pct}%)`;
-    } else {
-      banner.classList.remove('active');
+    if (i + 2 < parts.length) {
+      const lang = escHtml(parts[i + 1] || 'code');
+      const code = parts[i + 2] || '';
+      const encoded = encodeURIComponent(code);
+      out += '<div class="code-block"><div class="code-head"><span>' + lang +
+        '</span><button class="ghost" style="padding:2px 7px;font-size:11px" onclick="copyEncodedCode(this,\'' + encoded + '\')">' +
+        escHtml(tUi('copy.result')) + '</button></div><pre>' + escHtml(code) + '</pre></div>';
     }
   }
-
-  const listEl = document.getElementById('modelsList');
-  if (!listEl) return;
-  const items = (d.models || []).filter(m => {
-    if (currentModelFilter === 'all') return true;
-    if (currentModelFilter === 'installed') return !!m.installed;
-    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored' || currentModelFilter === 'universal') return m.safety === currentModelFilter;
-    return (m.category || '').toLowerCase() === currentModelFilter;
+  return out;
+}
+window.copyEncodedCode = function(btn, enc) {
+  navigator.clipboard?.writeText(decodeURIComponent(enc)).then(() => {
+    btn.textContent = tUi('copy.done');
+    setTimeout(() => btn.textContent = tUi('copy.result'), 1500);
   });
+};
 
-  // Drop any keys that became installed
-  for (const m of (d.models || [])) {
-    if (m.installed) selectedModelKeys.delete(m.key);
+function renderMessages() {
+  const box = document.getElementById('messagesInner');
+  box.innerHTML = '';
+  if (!currentMessages.length) {
+    box.innerHTML = `<div class="welcome-card">
+      <h2>${escHtml(tUi('welcome.title'))}</h2>
+      <p>${escHtml(tUi('welcome.models'))}</p>
+      <p>${escHtml(tUi('welcome.tools'))}</p>
+      <p style="color:var(--text-faint);font-size:12.5px">${escHtml(tUi('welcome.language'))}</p>
+    </div>`;
+    return;
   }
-  updateSelectedInstallButton();
+  const frag = document.createDocumentFragment();
+  currentMessages.forEach((m, idx) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg ' + (m.role === 'user' ? 'user' : 'assistant');
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
 
-  const selectableVisible = items.filter(m => !m.installed);
-  const selAllChk = document.getElementById('selectAllModelsChk');
-  if (selAllChk) {
-    selAllChk.disabled = selectableVisible.length === 0 || !!dl.running;
-    selAllChk.checked = selectableVisible.length > 0 && selectableVisible.every(m => selectedModelKeys.has(m.key));
-  }
-  const installAllBtn = document.getElementById('installAllBtn');
-  if (installAllBtn) {
-    const remaining = (d.models || []).filter(m => !m.installed).length;
-    installAllBtn.disabled = remaining === 0 || !!dl.running;
-  }
-
-  listEl.innerHTML = '';
-  for (const m of items) {
-    const row = document.createElement('div');
-    row.className = 'model-row';
-
-    const chk = document.createElement('input');
-    chk.type = 'checkbox';
-    chk.className = 'model-chk';
-    chk.checked = m.installed ? true : selectedModelKeys.has(m.key);
-    chk.disabled = !!m.installed || !!dl.running;
-    chk.onchange = () => {
-      if (chk.checked) selectedModelKeys.add(m.key);
-      else selectedModelKeys.delete(m.key);
-      updateSelectedInstallButton();
-      const sChk = document.getElementById('selectAllModelsChk');
-      if (sChk) {
-        sChk.checked = selectableVisible.length > 0 && selectableVisible.every(x => selectedModelKeys.has(x.key));
+    if (m.role === 'assistant') {
+      // Faint engine / routing details
+      const metaBits = [];
+      if (m.engine) metaBits.push(m.engine);
+      if (m.tier) metaBits.push(m.tier);
+      if (m.route) metaBits.push(m.route);
+      if (metaBits.length) {
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+        meta.innerHTML = metaBits.map(x => `<span>${escHtml(x)}</span>`).join('<span class="meta-sep">·</span>');
+        bubble.appendChild(meta);
       }
-    };
-    row.appendChild(chk);
+      // Faint collapsible reasoning / Python execution trace
+      if (m.thinking && m.thinking.trim()) {
+        const det = document.createElement('details');
+        det.className = 'think-box';
+        det.innerHTML = `<summary>${escHtml(tUi('thinking.show'))}</summary><div class="think-content">${escHtml(m.thinking)}</div>`;
+        bubble.appendChild(det);
+      }
+      const body = document.createElement('div');
+      body.className = 'msg-body';
+      body.innerHTML = renderMarkdown(m.content || '');
+      bubble.appendChild(body);
 
-    const info = document.createElement('div');
-    info.className = 'model-info';
-
-    const title = document.createElement('div');
-    title.className = 'model-title';
-    const keySpan = document.createElement('span');
-    keySpan.textContent = m.key;
-    title.appendChild(keySpan);
-
-    const catTag = document.createElement('span');
-    catTag.className = 'model-tag';
-    catTag.textContent = (m.category || 'other').toUpperCase();
-    title.appendChild(catTag);
-
-    const safTag = document.createElement('span');
-    if (m.safety === 'universal') {
-      safTag.className = 'model-tag uni';
-      safTag.textContent = tUi('models.safety_universal');
-    } else if (m.safety === 'uncensored') {
-      safTag.className = 'model-tag unc';
-      safTag.textContent = tUi('models.safety_uncensored');
+      if (m.media_url) {
+        const media = document.createElement('div');
+        media.className = 'msg-media';
+        const fname = m.media_url.split('/').pop() || 'output';
+        if (m.media_type === 'image') media.innerHTML = `<img src="${escHtml(m.media_url)}" alt="">`;
+        else if (m.media_type === 'video') media.innerHTML = `<video src="${escHtml(m.media_url)}" controls></video>`;
+        else if (m.media_type === 'audio') media.innerHTML = `<audio src="${escHtml(m.media_url)}" controls></audio>`;
+        media.innerHTML += `<a href="${escHtml(m.media_url)}" download="${escHtml(fname)}" style="font-size:12px;color:var(--accent)">${escHtml(tUi('download.file', {name: fname}))}</a>`;
+        bubble.appendChild(media);
+      }
     } else {
-      safTag.className = 'model-tag std';
-      safTag.textContent = tUi('models.safety_standard');
-    }
-    title.appendChild(safTag);
-
-    if (m.installed) {
-      const okTag = document.createElement('span');
-      okTag.className = 'model-tag ok';
-      okTag.textContent = `✓ ${tUi('models.installed')} (${(Number(m.size_mb || 0) / 1024).toFixed(2)} GB)`;
-      title.appendChild(okTag);
-    } else if (m.downloading) {
-      const dlTag = document.createElement('span');
-      dlTag.className = 'model-tag std';
-      dlTag.textContent = `${tUi('models.downloading')} ${m.progress_pct || 0}%`;
-      title.appendChild(dlTag);
+      if (m.attachment_name) {
+        const chip = document.createElement('div');
+        chip.className = 'attach-chip';
+        chip.textContent = tUi('attachment.badge', {name: m.attachment_name});
+        bubble.appendChild(chip);
+      }
+      const body = document.createElement('div');
+      body.className = 'msg-body';
+      body.style.whiteSpace = 'pre-wrap';
+      body.textContent = m.content || '';
+      bubble.appendChild(body);
     }
 
-    const meta = document.createElement('div');
-    meta.className = 'model-meta';
-    const tiersTxt = (m.tiers || []).join(', ');
-    meta.textContent = `${m.filename} · ~${Number(m.approx_gb || 0).toFixed(2)} GB` + (tiersTxt ? ` · [${tiersTxt}]` : '');
-
-    info.appendChild(title);
-    info.appendChild(meta);
+    wrap.appendChild(bubble);
 
     const actions = document.createElement('div');
-    actions.className = 'model-actions';
+    actions.className = 'msg-actions';
+    const copyBtn = document.createElement('button');
+    copyBtn.textContent = tUi(m.role === 'user' ? 'copy.prompt' : 'copy.result');
+    copyBtn.onclick = () => {
+      navigator.clipboard?.writeText(m.content || '').then(() => {
+        copyBtn.textContent = tUi('copy.done');
+        setTimeout(() => copyBtn.textContent = tUi(m.role === 'user' ? 'copy.prompt' : 'copy.result'), 1400);
+      });
+    };
+    actions.appendChild(copyBtn);
 
-    if (m.installed) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'danger';
-      delBtn.style.cssText = 'padding:5px 10px;font-size:0.78rem;';
-      delBtn.textContent = tUi('models.delete');
-      delBtn.disabled = !!dl.running;
-      delBtn.onclick = () => uninstallModel(m.key);
-      actions.appendChild(delBtn);
-    } else {
-      const dlBtn = document.createElement('button');
-      dlBtn.type = 'button';
-      dlBtn.className = 'primary';
-      dlBtn.style.cssText = 'padding:5px 10px;font-size:0.78rem;';
-      dlBtn.textContent = m.downloading ? `${m.progress_pct || 0}%` : tUi('models.download');
-      dlBtn.disabled = !!dl.running;
-      dlBtn.onclick = () => startModelInstall(m.key);
-      actions.appendChild(dlBtn);
-    }
-
-    row.appendChild(info);
-    row.appendChild(actions);
-    listEl.appendChild(row);
-  }
-}
-
-function updateSelectedInstallButton() {
-  const btn = document.getElementById('installSelectedBtn');
-  if (!btn) return;
-  const dlRunning = !!(cachedModelsData && cachedModelsData.active_download && cachedModelsData.active_download.running);
-  const models = (cachedModelsData && cachedModelsData.models) || [];
-  let count = 0;
-  let totalGb = 0;
-  for (const m of models) {
-    if (!m.installed && selectedModelKeys.has(m.key)) {
-      count++;
-      totalGb += Number(m.approx_gb || 0);
-    }
-  }
-  btn.disabled = count === 0 || dlRunning;
-  btn.textContent = count > 0
-    ? tUi('models.install_selected_n', { count: String(count), gb: totalGb.toFixed(1) })
-    : tUi('models.install_selected');
-}
-
-function toggleSelectAllVisibleModels(checked) {
-  if (!cachedModelsData) return;
-  const items = (cachedModelsData.models || []).filter(m => {
-    if (m.installed) return false;
-    if (currentModelFilter === 'all') return true;
-    if (currentModelFilter === 'installed') return false;
-    if (currentModelFilter === 'standard' || currentModelFilter === 'uncensored' || currentModelFilter === 'universal') return m.safety === currentModelFilter;
-    return (m.category || '').toLowerCase() === currentModelFilter;
-)LAIS_HTML",
-            R"LAIS_HTML(  });
-  for (const m of items) {
-    if (checked) selectedModelKeys.add(m.key);
-    else selectedModelKeys.delete(m.key);
-  }
-  renderModelsList();
-}
-
-async function startModelInstall(selector, keys) {
-  try {
-    const payload = (keys && keys.length > 0) ? { keys } : { selector };
-    const r = await fetch('/api/models/install', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const d = await r.json();
-    if (!d.ok && d.error) alert(d.error);
-    if (!modelsPollTimer) {
-      modelsPollTimer = setInterval(refreshModelsCatalog, 1500);
-    }
-    await refreshModelsCatalog();
-  } catch (e) {
-    alert(String(e));
-  }
-}
-
-async function startSelectedModelsInstall() {
-  const keys = Array.from(selectedModelKeys);
-  if (keys.length === 0) return;
-  selectedModelKeys.clear();
-  await startModelInstall('', keys);
-}
-
-async function startInstallAllModels() {
-  if (!cachedModelsData) return;
-  const remaining = (cachedModelsData.models || []).filter(m => !m.installed);
-  if (remaining.length === 0) return;
-  const totalGb = remaining.reduce((acc, m) => acc + Number(m.approx_gb || 0), 0);
-  if (!confirm(tUi('models.confirm_install_all', { count: String(remaining.length), gb: totalGb.toFixed(1) }))) return;
-  selectedModelKeys.clear();
-  await startModelInstall('all');
-}
-
-async function cancelModelInstall() {
-  try {
-    await fetch('/api/models/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    await refreshModelsCatalog();
-  } catch (e) {}
-}
-
-async function uninstallModel(key) {
-  if (!confirm(tUi('models.confirm_delete', { name: key }))) return;
-  try {
-    await fetch('/api/models/uninstall', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selector: key })
-    });
-    await refreshModelsCatalog();
-    await refreshStats();
-  } catch (e) {
-    alert(String(e));
-  }
-}
-
-async function openModelsFolder() {
-  try {
-    await fetch('/api/models/open-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  } catch (e) {}
-}
-
-// ==============================================================================
-// 4. Chat Session, Branching, Copy & <think> Separation Logic
-// ==============================================================================
-let currentChatId = "";
-let activeGeneration = null;
-let attachedImageBase64 = "";
-let attachedTextContent = "";
-let attachedFileName = "";
-
-function showWelcomeBanner() {
-  const stream = document.getElementById('chatStream');
-  stream.innerHTML = '';
-  const div = document.createElement('div');
-  div.id = 'welcomeBanner'; div.className = 'msg assistant';
-  for (const key of ['welcome.title', 'welcome.models', 'welcome.language', 'welcome.tools']) {
-    const p = document.createElement('p'); p.dataset.i18n = key; p.textContent = tUi(key); div.appendChild(p);
-  }
-  stream.appendChild(div);
-}
-
-// Client-side safeguard: strips any <think>...</think> or stray HTML thinking tags from text
-function separateThinkingClientSide(rawText, explicitThinking) {
-  let thinking = (explicitThinking || "").trim();
-  let text = rawText || "";
-
-  const extractRegex = /<think>([\s\S]*?)<\/think>/gi;
-  let match;
-  while ((match = extractRegex.exec(text)) !== null) {
-    const chunk = (match[1] || "").trim();
-    if (chunk && thinking.indexOf(chunk) === -1) {
-      thinking = thinking ? (thinking + "\n\n" + chunk) : chunk;
-    }
-  }
-  text = text.replace(/<think>[\s\S]*?<\/think>/gi, "");
-
-  const openIdx = text.toLowerCase().indexOf("<think>");
-  if (openIdx !== -1) {
-    const chunk = text.substring(openIdx + 7).trim();
-    if (chunk && thinking.indexOf(chunk) === -1) {
-      thinking = thinking ? (thinking + "\n\n" + chunk) : chunk;
-    }
-    text = text.substring(0, openIdx);
-  }
-  const closeIdx = text.toLowerCase().indexOf("</think>");
-  if (closeIdx !== -1) {
-    const before = text.substring(0, closeIdx).trim();
-    if (before && thinking.indexOf(before) === -1) {
-      thinking = thinking ? (thinking + "\n\n" + before) : before;
-    }
-    text = text.substring(closeIdx + 8);
-  }
-
-  text = text.replace(/<\/?think>/gi, "").replace(/<\/?answer>/gi, "").trim();
-  thinking = thinking.replace(/<\/?think>/gi, "").replace(/<\/?answer>/gi, "").trim();
-  if (!text && thinking) text = thinking;
-  return { thinking, cleanText: text };
-}
-
-async function copyTextWithFeedback(btnEl, textToCopy, defaultLabel) {
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(textToCopy);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = textToCopy;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
-    btnEl.textContent = tUi('copy.done');
-    setTimeout(() => { btnEl.textContent = tUi(defaultLabel); }, 1600);
-  } catch (e) {}
-}
-
-async function branchConversationAt(msgIndex, prefillPromptText) {
-  if (activeGeneration || !currentChatId) return;
-  try {
-    const r = await fetch('/api/chats/branch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        source_chat_id: currentChatId,
-        message_index: msgIndex
-      })
-    });
-    const d = await r.json();
-    if (d.ok && d.id) {
-      await openChatSession(d.id);
-      if (prefillPromptText) {
-        const inp = document.getElementById('promptInput');
-        inp.value = prefillPromptText;
-        inp.focus();
+    if (currentChatId) {
+      const branchBtn = document.createElement('button');
+      branchBtn.textContent = tUi('branch.here');
+      branchBtn.onclick = () => branchChat(idx, false);
+      actions.appendChild(branchBtn);
+      if (m.role === 'user') {
+        const editBtn = document.createElement('button');
+        editBtn.textContent = tUi('branch.edit');
+        editBtn.onclick = () => branchChat(idx, true);
+        actions.appendChild(editBtn);
       }
     }
-  } catch (e) {}
+    wrap.appendChild(actions);
+    frag.appendChild(wrap);
+  });
+  box.appendChild(frag);
+  const sc = document.getElementById('messagesScroll');
+  sc.scrollTop = sc.scrollHeight;
 }
 
-function updateAttachmentUI() {
-  const strip = document.getElementById('attachmentStrip');
-  const label = document.getElementById('attachmentLabel');
-  if (attachedFileName) {
-    strip.style.display = 'flex';
-    label.textContent = tUi(attachedImageBase64 ? 'attachment.image' : 'attachment.file', {name:attachedFileName});
-  } else {
-    strip.style.display = 'none';
-    label.textContent = '';
-  }
-}
-
-function clearAttachment() {
-  attachedImageBase64 = "";
-  attachedTextContent = "";
-  attachedFileName = "";
-  document.getElementById('fileInput').value = "";
-  updateAttachmentUI();
-}
-
-function handleSelectedFile(file) {
-  if (!file) { clearAttachment(); return; }
-  attachedFileName = file.name;
-  attachedImageBase64 = "";
-  attachedTextContent = "";
-  if (file.type && file.type.startsWith('image/')) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      attachedImageBase64 = reader.result;
-      updateAttachmentUI();
-    };
-    reader.readAsDataURL(file);
-  } else {
-    const reader = new FileReader();
-    reader.onload = () => {
-      attachedTextContent = reader.result || "";
-      updateAttachmentUI();
-    };
-    reader.readAsText(file);
-  }
-}
-
-document.getElementById('fileInput').addEventListener('change', function(e) {
-  handleSelectedFile(e.target.files[0]);
-});
-
-let dragDepth = 0;
-const dropOverlay = document.getElementById('dropOverlay');
-window.addEventListener('dragenter', function(e) {
-  e.preventDefault();
-  dragDepth++;
-  dropOverlay.classList.add('active');
-});
-window.addEventListener('dragover', function(e) {
-  e.preventDefault();
-});
-window.addEventListener('dragleave', function(e) {
-  e.preventDefault();
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (dragDepth === 0) dropOverlay.classList.remove('active');
-});
-window.addEventListener('drop', function(e) {
-  e.preventDefault();
-  dragDepth = 0;
-  dropOverlay.classList.remove('active');
-  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-    handleSelectedFile(e.dataTransfer.files[0]);
-  }
-});
-
-document.getElementById('promptInput').addEventListener('keydown', function(e) {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
-});
-
-async function refreshStats() {
-  try {
-    const r = await fetch('/api/system-stats');
-    if (r.status === 401) return;
-    const d = await r.json();
-    document.getElementById('vramText').textContent = `${d.vram_used_mb} / ${d.vram_total_mb} MB (${d.vram_used_pct}%)`;
-    document.getElementById('dramText').textContent = `${d.dram_used_mb} / ${d.dram_total_mb} MB (${d.dram_used_pct}%)`;
-    document.getElementById('vramBar').style.width = `${Math.min(100, d.vram_used_pct)}%`;
-    document.getElementById('dramBar').style.width = `${Math.min(100, d.dram_used_pct)}%`;
-    document.getElementById('vramBar').style.background = d.vram_used_pct > 82 ? '#ef4444' : '#10b981';
-    document.getElementById('dramBar').style.background = d.dram_used_pct > 80 ? '#f59e0b' : '#3b82f6';
-    const badge = document.getElementById('activeModelBadge');
-    const idle = !d.active_llm || d.active_llm.startsWith('None (');
-    if (idle) badge.dataset.i18n = 'status.idle'; else delete badge.dataset.i18n;
-    badge.textContent = idle ? tUi('status.idle') : d.active_llm;
-  } catch (e) {}
-}
-
-async function purgeMemory() {
-  await fetch('/api/purge-memory', { method: 'POST' });
-  await refreshStats();
-}
-
-async function loadChatList() {
+async function refreshChats() {
   try {
     const r = await fetch('/api/chats');
-    if (r.status === 401) return;
-    const d = await r.json();
+    if (!r.ok) return;
+    const data = await r.json();
     const list = document.getElementById('chatList');
     list.innerHTML = '';
-    if (!d.chats || d.chats.length === 0) {
-      const empty = document.createElement('div');
-      empty.style.cssText = 'color:var(--faint);font-size:0.78rem;padding:8px;';
-      empty.dataset.i18n = 'chats.empty'; empty.textContent = tUi('chats.empty');
-      list.appendChild(empty);
+    const chats = data.chats || [];
+    if (!chats.length) {
+      list.innerHTML = `<div class="chats-empty">${escHtml(tUi('chats.empty'))}</div>`;
       return;
     }
-    for (const c of d.chats) {
-      const item = document.createElement('div');
-      item.className = 'chat-item' + (c.id === currentChatId ? ' active' : '');
-      item.onclick = () => openChatSession(c.id);
-
-      const title = document.createElement('div');
-      title.className = 'chat-title';
-      title.textContent = (c.parent_chat_id ? '🌿 ' : '') + (c.title || c.id);
-      title.title = tUi('chats.count', {title:c.title || c.id, count:c.message_count || 0});
-      item.appendChild(title);
-
+    const frag = document.createDocumentFragment();
+    chats.forEach(c => {
+      const el = document.createElement('div');
+      el.className = 'chat-item' + (c.id === currentChatId ? ' active' : '');
+      const title = document.createElement('span');
+      title.className = 'chat-item-title';
+      title.textContent = c.title || c.id;
+      title.title = tUi('chats.count', {title: c.title || c.id, count: c.count || 0});
       const del = document.createElement('button');
-      del.className = 'chat-del';
-      del.innerHTML = '&#128465;';
+      del.className = 'chat-item-del';
+      del.textContent = '✕';
       del.title = tUi('chats.delete');
       del.onclick = async (ev) => {
         ev.stopPropagation();
-        if (activeGeneration) return;
         await fetch('/api/chats/' + encodeURIComponent(c.id), { method: 'DELETE' });
-        if (currentChatId === c.id) startNewChat();
-        else await loadChatList();
+        if (currentChatId === c.id) { currentChatId = ''; currentMessages = []; renderMessages(); }
+        refreshChats();
       };
-      item.appendChild(del);
-      list.appendChild(item);
-    }
-  } catch (e) {}
+      el.onclick = () => openChat(c.id);
+      el.appendChild(title);
+      el.appendChild(del);
+      frag.appendChild(el);
+    });
+    list.appendChild(frag);
+  } catch {}
 }
 
-function startNewChat() {
-  if (activeGeneration) return;
-  currentChatId = "";
-  showWelcomeBanner();
-  loadChatList();
-}
-
-async function openChatSession(id, fromGeneration = false) {
-  if (activeGeneration && !fromGeneration) return;
+async function openChat(id) {
   try {
     const r = await fetch('/api/chats/' + encodeURIComponent(id));
-    const d = await r.json();
-    if (!d.ok) return;
-    currentChatId = d.id;
-    const stream = document.getElementById('chatStream');
-    stream.innerHTML = '';
-    if (d.messages && d.messages.length > 0) {
-      d.messages.forEach((m, idx) => {
-        appendMessage(
-          m.role || 'assistant',
-          m.content || '',
-          m.thinking || '',
-          m.selected_tier || '',
-          m.routing_reason || '',
-          m.media_url || '',
-          m.download_url || '',
-          m.kind || '',
-          m.attached_name || '',
-          idx
-)LAIS_HTML",
-            R"LAIS_HTML(        );
-      });
-    } else {
-      showWelcomeBanner();
-    }
-    await loadChatList();
-  } catch (e) {}
+    if (!r.ok) return;
+    const data = await r.json();
+    currentChatId = data.id || id;
+    currentMessages = dat)LAIS_HTML",
+            R"LAIS_HTML(a.messages || [];
+    renderMessages();
+    refreshChats();
+  } catch {}
 }
 
-function appendMessage(role, text, thinkingText, tier, reason, mediaUrl, downloadUrl, kind, attachedName, msgIndex) {
-  const stream = document.getElementById('chatStream');
-  const div = document.createElement('div');
-  div.className = 'msg ' + role;
-
-  if (tier) {
-    const tag = document.createElement('div');
-    tag.className = 'route-tag';
-    tag.textContent = tier === 'ROUTING' ? tUi('status.routing') : (reason ? `${tier} • ${reason}` : tier);
-    if (tier === 'ROUTING') tag.dataset.i18n = 'status.routing';
-    div.appendChild(tag);
+async function branchChat(idx, editBefore) {
+  if (!currentChatId) return;
+  const r = await fetch('/api/chats/' + encodeURIComponent(currentChatId) + '/branch', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ message_index: editBefore ? Math.max(-1, idx - 1) : idx })
+  });
+  if (!r.ok) return;
+  const data = await r.json();
+  const prevPrompt = editBefore && currentMessages[idx] ? currentMessages[idx].content : '';
+  await openChat(data.id);
+  if (editBefore && prevPrompt) {
+    document.getElementById('promptInput').value = prevPrompt;
+    document.getElementById('promptInput').focus();
   }
-  if (attachedName) {
-    const att = document.createElement('div');
-    att.className = 'attach-badge';
-    att.dataset.i18n = 'attachment.badge'; att.dataset.i18nVars = JSON.stringify({name:attachedName});
-    att.textContent = tUi('attachment.badge', {name:attachedName});
-    div.appendChild(att);
-  }
-
-  const parsed = (role === 'assistant')
-    ? separateThinkingClientSide(text, thinkingText)
-    : { thinking: "", cleanText: text };
-
-  if (role === 'assistant' && parsed.thinking) {
-    const details = document.createElement('details');
-    details.className = 'think-box';
-    const summary = document.createElement('summary');
-    summary.dataset.i18n = 'thinking.show';
-    summary.textContent = tUi('thinking.show');
-    details.appendChild(summary);
-    const thinkBody = document.createElement('div');
-    thinkBody.className = 'think-content';
-    thinkBody.textContent = parsed.thinking;
-    details.appendChild(thinkBody);
-    div.appendChild(details);
-  }
-
-  const body = document.createElement('div');
-  body.className = (role === 'assistant') ? 'final-output' : '';
-  body.textContent = parsed.cleanText;
-  div.appendChild(body);
-
-  if (mediaUrl) {
-    if (kind === 'image') {
-      const img = document.createElement('img');
-      img.src = mediaUrl;
-      div.appendChild(img);
-    } else if (kind === 'video') {
-      const vid = document.createElement('video');
-      vid.src = mediaUrl; vid.controls = true; vid.autoplay = true; vid.loop = true;
-      div.appendChild(vid);
-    } else if (kind === 'audio') {
-      const aud = document.createElement('audio');
-      aud.src = mediaUrl; aud.controls = true; aud.style.marginTop = '10px'; aud.style.width = '100%';
-      div.appendChild(aud);
-    }
-  }
-
-  if (tier !== 'ROUTING') {
-    const bar = document.createElement('div');
-    bar.className = 'action-bar';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'act-btn';
-    const copyLabel = (role === 'user') ? 'copy.prompt' : 'copy.result';
-    copyBtn.dataset.i18n = copyLabel;
-    copyBtn.textContent = tUi(copyLabel);
-    copyBtn.onclick = () => copyTextWithFeedback(copyBtn, parsed.cleanText, copyLabel);
-    bar.appendChild(copyBtn);
-
-    if (typeof msgIndex === 'number' && msgIndex >= 0) {
-      const branchBtn = document.createElement('button');
-      branchBtn.type = 'button';
-      branchBtn.className = 'act-btn';
-      branchBtn.dataset.i18n = 'branch.here';
-    branchBtn.textContent = tUi('branch.here');
-      branchBtn.dataset.i18nTitle = 'branch.tooltip';
-    branchBtn.title = tUi('branch.tooltip');
-      branchBtn.onclick = () => branchConversationAt(msgIndex, '');
-      bar.appendChild(branchBtn);
-
-      if (role === 'user') {
-        const editBranchBtn = document.createElement('button');
-        editBranchBtn.type = 'button';
-        editBranchBtn.className = 'act-btn';
-        editBranchBtn.dataset.i18n = 'branch.edit';
-    editBranchBtn.textContent = tUi('branch.edit');
-        editBranchBtn.dataset.i18nTitle = 'branch.edit_tooltip';
-    editBranchBtn.title = tUi('branch.edit_tooltip');
-        editBranchBtn.onclick = () => {
-          if (msgIndex > 0) branchConversationAt(msgIndex - 1, parsed.cleanText);
-          else {
-            startNewChat();
-            const inp = document.getElementById('promptInput');
-            inp.value = parsed.cleanText;
-            inp.focus();
-          }
-        };
-        bar.appendChild(editBranchBtn);
-      }
-    }
-
-    const dlTarget = downloadUrl || (mediaUrl ? (mediaUrl + '?download=1') : '');
-    if (role === 'assistant' && dlTarget) {
-      const a = document.createElement('a');
-      a.className = 'dl-link';
-      a.href = dlTarget;
-      const cleanName = dlTarget.split('?')[0].split('/').pop() || 'output';
-      a.setAttribute('download', cleanName);
-      a.dataset.i18n = 'download.file'; a.dataset.i18nVars = JSON.stringify({name:cleanName});
-      a.textContent = tUi('download.file', {name:cleanName});
-      bar.appendChild(a);
-    }
-
-    div.appendChild(bar);
-  }
-
-  stream.appendChild(div);
-  stream.scrollTop = stream.scrollHeight;
-  return div;
 }
 
-function updateGenerationControls() {
-  const active = activeGeneration;
-  const key = !active ? 'prompt.send' : active.stopping ? 'prompt.stopping' : 'prompt.stop';
-  const button = document.getElementById('sendButton');
-  const label = document.getElementById('sendButtonLabel');
-  label.dataset.i18n = key;
-  label.textContent = tUi(key);
-  button.dataset.i18nAriaLabel = key;
-  button.setAttribute('aria-label', tUi(key));
-  button.classList.toggle('primary', !active);
-  button.classList.toggle('danger', !!active);
-  button.disabled = !!(active && active.stopping);
-  if (active) {
-    button.dataset.i18nTitle = 'prompt.stop_tooltip';
-    button.title = tUi('prompt.stop_tooltip');
+function setBusy(busy) {
+  isBusy = busy;
+  document.getElementById('sendBtn').classList.toggle('hidden', busy);
+  document.getElementById('stopBtn').classList.toggle('hidden', !busy);
+  document.getElementById('statusText').textContent = tUi(busy ? 'status.routing' : 'status.idle');
+}
+
+function handleFileSelect(file) {
+  if (!file) return;
+  const isImg = file.type && file.type.startsWith('image/');
+  const lower = file.name.toLowerCase();
+  const isText = !isImg && /\.(txt|md|py|cpp|hpp|c|h|js|ts|tsx|jsx|json|yaml|yml|toml|ini|cfg|csv|tsv|html|css|sh|bat|sql|xml|log|java|rs|go|rb|php)$/i.test(lower);
+  const reader = new FileReader();
+  if (isImg) {
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      attachedFile = { name: file.name, isImage: true, isBinary: false, data: res.includes(',') ? res.split(',')[1] : res };
+      renderAttachment();
+    };
+    reader.readAsDataURL(file);
+  } else if (isText && file.size < 256 * 1024) {
+    reader.onload = () => {
+      attachedFile = { name: file.name, isImage: false, isBinary: false, data: String(reader.result || '') };
+      renderAttachment();
+    };
+    reader.readAsText(file);
   } else {
-    delete button.dataset.i18nTitle;
-    button.removeAttribute('title');
-  }
-  document.getElementById('newChatButton').disabled = !!active;
-  document.body.classList.toggle('generation-active', !!active);
-}
-
-function handleSendButton() {
-  if (activeGeneration) stopGeneration();
-  else sendPrompt();
-}
-
-async function stopGeneration() {
-  const generation = activeGeneration;
-  if (!generation || generation.stopping) return;
-  generation.stopping = true;
-  const output = generation.pending.querySelector('.final-output');
-  output.dataset.i18n = 'request.stopping';
-  output.textContent = tUi('request.stopping');
-  updateGenerationControls();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-  try {
-    // Keep the original request open until the backend has stopped its engine.
-    const response = await fetch('/api/generation/stop', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({request_id:generation.id}), signal:controller.signal
-    });
-    const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error(data.error || String(response.status));
-    if (activeGeneration !== generation) return;
-    if (!data.cancelled) {
-      // Completion already won the race; let the original response display.
-      generation.stopping = false;
-      output.dataset.i18n = 'request.pending';
-      output.textContent = tUi('request.pending');
-      updateGenerationControls();
-    }
-  } catch (error) {
-    if (activeGeneration !== generation) return;
-    generation.stopping = false;
-    output.dataset.i18n = 'request.stop_failed';
-    output.dataset.i18nVars = JSON.stringify({error:String(error)});
-    output.textContent = tUi('request.stop_failed', {error:String(error)});
-    updateGenerationControls();
-  } finally {
-    clearTimeout(timeout);
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      attachedFile = { name: file.name, isImage: false, isBinary: true, data: res.includes(',') ? res.split(',')[1] : res };
+      renderAttachment();
+    };
+    reader.readAsDataURL(file);
   }
 }
+
+function renderAttachment() {
+  const el = document.getElementById('attachmentPreview');
+  if (!attachedFile) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  el.innerHTML = `<span class="attach-chip">${escHtml(attachedFile.name)} <button class="ghost" style="padding:0 4px;font-size:11px" onclick="clearAttachment()">✕</button></span>`;
+}
+window.clearAttachment = function() {
+  attachedFile = null;
+  document.getElementById('fileInput').value = '';
+  renderAttachment();
+};
 
 async function sendPrompt() {
-  if (activeGeneration) return;
+  if (isBusy) return;
   const input = document.getElementById('promptInput');
-  let userText = input.value.trim();
-  if (!userText && !attachedImageBase64 && !attachedTextContent) return;
-  input.value = '';
-
-  const mode = document.getElementById('taskMode').value;
-  const reasoning = document.getElementById('reasoningToggle').checked;
-  const uncensored = document.getElementById('uncensoredToggle').checked;
-  const tier = document.getElementById('tierSelect').value;
-  const webSearch = document.getElementById('webSearchToggle').checked;
-
-  let fullPrompt = userText;
-  if (attachedTextContent) {
-    const header = `[Attached File: ${attachedFileName}]\n\`\`\`\n${attachedTextContent}\n\`\`\`\n\n`;
-    fullPrompt = header + (userText || tUi('prompt.analyze_file'));
-  } else if (!fullPrompt && attachedImageBase64) {
-    fullPrompt = tUi('prompt.analyze_image');
+  let prompt = input.value.trim();
+  if (!prompt && !attachedFile) return;
+  if (!prompt && attachedFile) {
+    prompt = tUi(attachedFile.isImage ? 'prompt.analyze_image' : 'prompt.analyze_file');
   }
+  const task = document.getElementById('taskSelect').value;
+  const tier = document.getElementById('tierSelect').value;
+  const uncensored = document.getElementById('uncensoredToggle').checked;
+  const reasoning = document.getElementById('reasoningToggle').checked;
+  const pythonExec = document.getElementById('pythonExecToggle').checked;
+  const webSearch = document.getElementById('searchToggle').checked;
+  const durationSec = Number(document.getElementById('videoDurationSelect').value || 30);
 
-  const shownPrompt = userText || (attachedFileName ? tUi('prompt.attached', {name:attachedFileName}) : fullPrompt);
-  const usedAttachmentName = attachedFileName;
-  const usedImageBase64 = attachedImageBase64;
+  const att = attachedFile;
+  input.value = '';
+  input.style.height = 'auto';
   clearAttachment();
 
-  appendMessage('user', shownPrompt, '', '', '', '', '', '', usedAttachmentName, -1);
-  const pending = appendMessage('assistant', tUi('request.pending'), '', 'ROUTING', '', '', '', '', '', -1);
-  pending.querySelector('.final-output').dataset.i18n = 'request.pending';
-  const requestBytes = new Uint8Array(16);
-  crypto.getRandomValues(requestBytes);
-  const generation = {id:Array.from(requestBytes, b => b.toString(16).padStart(2, '0')).join(''), pending, stopping:false};
-  activeGeneration = generation;
-  updateGenerationControls();
+  currentMessages.push({ role: 'user', content: prompt, attachment_name: att ? att.name : '' });
+  currentMessages.push({ role: 'assistant', content: tUi('request.pending'), engine: '', thinking: '' });
+  renderMessages();
+  setBusy(true);
 
   try {
-    let endpoint = '/api/chat';
+    let url = '/api/chat';
     let payload = {
-      request_id: generation.id,
-      prompt: fullPrompt,
-      task_mode: mode,
-      thinking: reasoning,
-      uncensored: uncensored,
+      prompt, task, tier, uncensored, reasoning,
+      python_exec: pythonExec,
       web_search: webSearch,
-      tier: tier,
-      image_base64: usedImageBase64,
-      chat_id: currentChatId,
-      attached_name: usedAttachmentName
+      chat_id: currentChatId
     };
-    if (mode === 'image') endpoint = '/api/generate-image';
-    else if (mode === 'video') endpoint = '/api/generate-video';
-    else if (mode === 'music') { endpoint = '/api/generate-music'; payload.tags = fullPrompt; }
+    if (att) {
+      payload.file_name = att.name;
+      if (att.isImage) payload.image_base64 = att.data;
+      else if (att.isBinary) payload.file_base64 = att.data;
+      else payload.file_text = att.data;
+    }
+    if (task === 'image') {
+      url = '/api/generate-image';
+      payload = { prompt, tier, uncensored, chat_id: currentChatId };
+    } else if (task === 'video') {
+      url = '/api/generate-video';
+      payload = { prompt, tier, uncensored, duration_sec: durationSec, chat_id: currentChatId };
+      if (att && att.isImage) payload.image_base64 = att.data;
+    } else if (task === 'music') {
+      url = '/api/generate-music';
+      payload = { prompt, tier, uncensored, chat_id: currentChatId };
+    }
 
-    const resp = await fetch(endpoint, {
+    const r = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload)
     });
-    if (resp.status === 401) {
-      pending.remove();
-      await checkAuthStatus();
-      return;
-    }
-    const data = await resp.json();
-    pending.remove();
-    if (data.cancelled) {
-      const stopped = appendMessage('assistant', tUi('request.stopped'), '', '', '', '', '', '', '', -1);
-      stopped.querySelector('.final-output').dataset.i18n = 'request.stopped';
-    } else if (data.chat_id) {
-      currentChatId = data.chat_id;
-      await openChatSession(currentChatId, true);
+    const data = await r.json();
+    if (data.chat_id) currentChatId = data.chat_id;
+
+    const last = currentMessages[currentMessages.length - 1];
+    if (!r.ok || data.error) {
+      last.content = tUi('request.failed', { error: data.error || r.status });
+      last.engine = 'error';
     } else {
-      appendMessage(
-        'assistant',
-        data.reply || data.error || tUi('request.empty'),
-        data.thinking || '',
-        data.selected_tier,
-        data.routing_reason,
-        data.media_url,
-        data.download_url,
-        data.kind,
-        '',
-        0
-      );
+      last.content = data.reply || data.content || (data.media_url ? '' : tUi('request.empty'));
+      last.thinking = data.thinking || '';
+      last.engine = data.engine || '';
+      last.tier = data.tier || '';
+      last.route = data.route || '';
+      if (data.media_url) {
+        last.media_url = data.media_url;
+        last.media_type = data.media_type || (task === 'image' ? 'image' : task === 'video' ? 'video' : task === 'music' ? 'audio' : 'file');
+      }
     }
-    await refreshStats();
-  } catch (err) {
-    pending.remove();
-    appendMessage('assistant', tUi('request.failed', {error:String(err)}), '', 'ERROR', '', '', '', '', '', -1);
+    renderMessages();
+    refreshChats();
+  } catch (e) {
+    currentMessages[currentMessages.length - 1].content = tUi('request.failed', { error: e.message || e });
+    renderMessages();
   } finally {
-    if (activeGeneration === generation) {
-      activeGeneration = null;
-      updateGenerationControls();
-      input.focus();
-    }
+    setBusy(false);
   }
 }
 
-(async function bootstrapApp() {
-  await initializeUiLanguage();
-  showWelcomeBanner();
-  await loadChatList();
-  await refreshStats();
-  setInterval(() => {
-    if (!document.hidden) refreshStats();
-  }, 3000);
-})();
+// Telemetry polling (pauses when tab hidden)
+async function pollStatus() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch('/api/status');
+    if (!r.ok) return;
+    const d = await r.json();
+    const vramUsed = Number(d.vram_used_mb || 0), vramTot = Number(d.vram_total_mb || 0);
+    const dramUsed = Number(d.dram_used_mb || 0), dramTot = Number(d.dram_total_mb || 0);
+    const vp = vramTot > 0 ? Math.min(100, Math.round(vramUsed * 100 / vramTot)) : 0;
+    const dp = dramTot > 0 ? Math.min(100, Math.round(dramUsed * 100 / dramTot)) : 0;
+    const vb = document.getElementById('vramBar');
+    vb.style.width = vp + '%';
+    vb.className = 'meter-fill' + (vp > 90 ? ' crit' : vp > 75 ? ' warn' : '');
+    document.getElementById('vramLabel').textContent = vramTot > 0 ? `${(vramUsed/1024).toFixed(1)}/${(vramTot/1024).toFixed(0)}G` : 'CPU';
+    const db = document.getElementById('dramBar');
+    db.style.width = dp + '%';
+    db.className = 'meter-fill' + (dp > 90 ? ' crit' : dp > 75 ? ' warn' : '');
+    document.getElementById('dramLabel').textContent = dramTot > 0 ? `${(dramUsed/1024).toFixed(1)}/${(dramTot/1024).toFixed(0)}G` : '-';
+  } catch {}
+}
+
+// Settings modal logic
+async function loadSettings() {
+  try {
+    const r = await fetch('/api/settings');
+    if (!r.ok) return;
+    const s = await r.json();
+    currentSettings = s;
+    document.getElementById('vramOffloadToggle').checked = s.vram_chunk_offload !== false;
+    document.getElementById('hfTokenInput').value = s.hf_token || '';
+    document.getElementById('pythonPathInput').value = s.python_executable || '';
+    document.getElementById('pathModelsInput').value = s.custom_models_dir || '';
+    document.getElementById('pathModelsInput').placeholder = s.resolved_models_dir || '';
+    document.getElementById('pathChatsInput').value = s.custom_chats_dir || '';
+    document.getElementById('pathChatsInput').placeholder = s.resolved_chats_dir || '';
+    document.getElementById('pathOutputsInput').value = s.custom_media_out_dir || '';
+    document.getElementById('pathOutputsInput').placeholder = s.resolved_media_out_dir || '';
+    document.getElementById('pathCacheInput').value = s.custom_cache_dir || '';
+    document.getElementById('pathCacheInput').placeholder = s.resolved_cache_dir || '';
+    document.getElementById('pathVenvsInput').value = s.custom_venvs_dir || '';
+    document.getElementById('pathVenvsInput').placeholder = s.resolved_venvs_dir || '';
+    document.getElementById('pathWorkspacesInput').value = s.custom_workspaces_dir || '';
+    document.getElementById('pathWorkspacesInput').placeholder = s.resolved_workspaces_dir || '';
+  } catch {}
+}
+
+async function saveSettingsPayload(patch) {
+  const r = await fetch('/api/settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(patch)
+  });
+  if (r.ok) {
+    showToast(tUi('settings.saved'));
+    await loadSettings();
+    refreshChats();
+  }
+}
+
+async function loadPythonStatus() {
+  try {
+    const r = await fetch('/api/python/status');
+    if (!r.ok) return;
+    const d = await r.json();
+    const badge = document.getElementById('pyStatusBadge');
+    badge.textContent = d.ready ? (d.version || 'OK') : 'Not found';
+    badge.className = 'badge ' + (d.ready ? 'ok' : 'warn');
+    document.getElementById('pyStatusPath').textContent = (d.active_python || '-') + (d.portable_installed ? ' (LAIS Portable)' : '');
+    const list = document.getElementById('venvList');
+    list.innerHTML = '';
+    const venvs = d.venvs || [];
+    if (!venvs.length) {
+      list.innerHTML = '<div class="field-hint">-</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    venvs.forEach(v => {
+      const row = document.createElement('div');
+      row.className = 'list-item';
+      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(v.chat_id)}</div><div class="list-item-sub">${fmtBytes(v.size_bytes)} · ${escHtml(v.path)}</div></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'danger';
+      btn.textContent = tUi('models.delete');
+      btn.onclick = async () => {
+        await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ mode: 'single', chat_id: v.chat_id }) });
+        loadPythonStatus();
+      };
+      row.appendChild(btn);
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+  } catch {}
+}
+
+async function loadCacheStatus() {
+  try {
+    const r = await fetch('/api/cache/status');
+    if (!r.ok) return;
+    const d = await r.json();
+    const box = document.getElementById('cacheBreakdown');
+    box.innerHTML = '';
+    const entries = [
+      ['Temp / Part', d.tmp_bytes],
+      ['Hugging Face', d.hf_bytes],
+      ['pip', d.pip_bytes],
+      ['VRAM Chunks', d.vram_chunks_bytes],
+      ['Logs', d.logs_bytes],
+      ['Total', d.total_bytes]
+    ];
+    entries.forEach(([k, v]) => {
+      const row = document.createElement('div');
+      row.class)LAIS_HTML",
+            R"LAIS_HTML(Name = 'list-item';
+      row.innerHTML = `<span>${escHtml(k)}</span><strong>${fmtBytes(v)}</strong>`;
+      box.appendChild(row);
+    });
+  } catch {}
+}
+
+// Models modal + Hugging Face Direct Download
+async function loadCatalog() {
+  try {
+    const r = await fetch('/api/models');
+    if (!r.ok) return;
+    const d = await r.json();
+    const models = d.models || [];
+    const installed = models.filter(m => m.installed).length;
+    const diskGb = (models.reduce((a, m) => a + (m.installed ? Number(m.disk_bytes || 0) : 0), 0) / 1e9).toFixed(2);
+    document.getElementById('modelsSummary').textContent = tUi('models.summary', { installed, total: models.length, disk: diskGb });
+    const list = document.getElementById('catalogList');
+    list.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    models.forEach(m => {
+      const row = document.createElement('div');
+      row.className = 'list-item';
+      const safety = m.safety === 'uncensored' ? tUi('models.safety_uncensored') : m.safety === 'standard' ? tUi('models.safety_standard') : tUi('models.safety_universal');
+      row.innerHTML = `<div class="list-item-info">
+        <div class="list-item-title">${escHtml(m.name || m.id)} <span class="badge ${m.installed ? 'ok' : ''}">${escHtml(m.installed ? tUi('models.installed') : tUi('models.not_installed'))}</span> <span class="badge">${escHtml(safety)}</span></div>
+        <div class="list-item-sub">${escHtml(m.category || '')} · ~${Number(m.size_gb || 0).toFixed(1)} GB · ${escHtml(m.filename || '')}</div>
+      </div>`;
+      const act = document.createElement('div');
+      act.className = 'inline-row';
+      if (m.installed) {
+        const del = document.createElement('button');
+        del.className = 'danger';
+        del.textContent = tUi('models.delete');
+        del.onclick = async () => {
+          if (!confirm(tUi('models.confirm_delete', { name: m.name || m.id }))) return;
+          await fetch('/api/models/' + encodeURIComponent(m.id), { method: 'DELETE' });
+          loadCatalog();
+        };
+        act.appendChild(del);
+      } else {
+        const dl = document.createElement('button');
+        dl.className = 'primary';
+        dl.textContent = tUi('models.download');
+        dl.onclick = async () => {
+          await fetch('/api/models/download', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: m.id }) });
+          startDlPolling();
+        };
+        act.appendChild(dl);
+      }
+      row.appendChild(act);
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+    if (d.download && d.download.active) startDlPolling();
+  } catch {}
+}
+
+function startDlPolling() {
+  clearInterval(dlPollTimer);
+  const poll = async () => {
+    try {
+      const r = await fetch('/api/models/progress');
+      if (!r.ok) return;
+      const p = await r.json();
+      const box = document.getElementById('dlProgressBox');
+      if (p.active) {
+        box.classList.remove('hidden');
+        const pct = p.total_bytes > 0 ? Math.min(100, Math.round(p.downloaded_bytes * 100 / p.total_bytes)) : 0;
+        document.getElementById('dlProgressFill').style.width = pct + '%';
+        document.getElementById('dlProgressText').textContent = `${p.model_name || p.model_id || ''} · ${pct}% (${fmtBytes(p.downloaded_bytes)} / ${fmtBytes(p.total_bytes)})`;
+      } else {
+        box.classList.add('hidden');
+        clearInterval(dlPollTimer);
+        loadCatalog();
+      }
+    } catch {}
+  };
+  poll();
+  dlPollTimer = setInterval(poll, 1200);
+}
+
+async function searchHf() {
+  const q = document.getElementById('hfSearchInput').value.trim();
+  const list = document.getElementById('hfResultsList');
+  list.innerHTML = '<div class="field-hint">...</div>';
+  document.getElementById('hfFilesBox').classList.add('hidden');
+  if (q.includes('/') && !q.includes(' ')) {
+    openHfRepoFiles(q);
+    list.innerHTML = '';
+    return;
+  }
+  try {
+    const r = await fetch('/api/hf/search?q=' + encodeURIComponent(q));
+    const d = await r.json();
+    const items = d.models || [];
+    list.innerHTML = '';
+    if (!items.length) {
+      list.innerHTML = `<div class="field-hint">${escHtml(d.error || tUi('models.hf_empty'))}</div>`;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    items.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'list-item';
+      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(item.id)}</div><div class="list-item-sub">${escHtml(item.pipeline_tag || '')} · ⬇ ${item.downloads || 0} · ♥ ${item.likes || 0}</div></div>`;
+      const btn = document.createElement('button');
+      btn.textContent = tUi('models.hf_files_btn');
+      btn.onclick = () => openHfRepoFiles(item.id);
+      row.appendChild(btn);
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+  } catch (e) {
+    list.innerHTML = `<div class="field-hint">${escHtml(e.message)}</div>`;
+  }
+}
+
+async function openHfRepoFiles(repo) {
+  const box = document.getElementById('hfFilesBox');
+  const list = document.getElementById('hfFilesList');
+  document.getElementById('hfSelectedRepo').textContent = repo;
+  box.classList.remove('hidden');
+  list.innerHTML = '<div class="field-hint">...</div>';
+  try {
+    const r = await fetch('/api/hf/files?repo=' + encodeURIComponent(repo));
+    const d = await r.json();
+    const files = d.files || [];
+    list.innerHTML = '';
+    if (!files.length) {
+      list.innerHTML = `<div class="field-hint">${escHtml(d.error || tUi('models.hf_empty'))}</div>`;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    files.forEach(f => {
+      const row = document.createElement('div');
+      row.className = 'list-item';
+      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(f.path)}</div><div class="list-item-sub">${fmtBytes(f.size)}</div></div>`;
+      const btn = document.createElement('button');
+      btn.className = 'primary';
+      btn.textContent = tUi('models.download');
+      btn.onclick = async () => {
+        const subdir = document.getElementById('hfSubdirSelect').value || 'hf';
+        const dr = await fetch('/api/hf/download', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ repo, file: f.path, subdir })
+        });
+        const dd = await dr.json();
+        showToast(dd.ok ? tUi('models.hf_downloading') : (dd.error || 'Error'));
+        if (dd.ok) startDlPolling();
+      };
+      row.appendChild(btn);
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+  } catch (e) {
+    list.innerHTML = `<div class="field-hint">${escHtml(e.message)}</div>`;
+  }
+}
+
+// Event bindings
+document.getElementById('sendBtn').onclick = sendPrompt;
+document.getElementById('stopBtn').onclick = async () => {
+  await fetch('/api/stop', { method: 'POST' });
+  showToast(tUi('request.stopped'));
+};
+document.getElementById('promptInput').addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); sendPrompt(); }
+});
+document.getElementById('promptInput').addEventListener('input', function() {
+  this.style.height = 'auto';
+  this.style.height = Math.min(180, this.scrollHeight) + 'px';
+});
+document.getElementById('taskSelect').onchange = function() {
+  document.getElementById('videoDurationWrap').classList.toggle('hidden', this.value !== 'video');
+};
+document.getElementById('chooseFileBtn').onclick = () => document.getElementById('fileInput').click();
+document.getElementById('fileInput').onchange = ev => handleFileSelect(ev.target.files[0]);
+document.getElementById('newChatBtn').onclick = () => { currentChatId = ''; currentMessages = []; renderMessages(); refreshChats(); };
+document.getElementById('releaseMemBtn').onclick = async () => {
+  await fetch('/api/memory/release', { method: 'POST' });
+  showToast('OK');
+  pollStatus();
+};
+
+// Drag & Drop
+window.addEventListener('dragover', ev => { ev.preventDefault(); document.getElementById('dropOverlay').classList.add('visible'); });
+window.addEventListener('dragleave', ev => { if (ev.target === document.getElementById('dropOverlay')) document.getElementById('dropOverlay').classList.remove('visible'); });
+window.addEventListener('drop', ev => {
+  ev.preventDefault();
+  document.getElementById('dropOverlay').classList.remove('visible');
+  if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]) handleFileSelect(ev.dataTransfer.files[0]);
+});
+
+// Settings modal controls
+document.getElementById('settingsOpenBtn').onclick = () => {
+  document.getElementById('settingsModal').classList.add('open');
+  loadSettings();
+  loadPythonStatus();
+  loadCacheStatus();
+};
+document.getElementById('settingsCloseBtn').onclick = () => document.getElementById('settingsModal').classList.remove('open');
+document.getElementById('settingsTabs').onclick = ev => {
+  const btn = ev.target.closest('.tab-btn');
+  if (!btn) return;
+  document.querySelectorAll('#settingsTabs .tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('#settingsModal .tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + btn.dataset.tab));
+  if (btn.dataset.tab === 'python') loadPythonStatus();
+  if (btn.dataset.tab === 'cache') loadCacheStatus();
+};
+document.getElementById('languageSelect').onchange = ev => loadLanguage(ev.target.value);
+document.getElementById('themeDarkBtn').onclick = () => setTheme('dark');
+document.getElementById('themeLightBtn').onclick = () => setTheme('light');
+document.getElementById('uncensoredToggle').onchange = updateModeIndicator;
+
+document.getElementById('saveGeneralBtn').onclick = () => saveSettingsPayload({
+  vram_chunk_offload: document.getElementById('vramOffloadToggle').checked,
+  hf_token: document.getElementById('hfTokenInput').value.trim()
+});
+document.getElementById('savePathsBtn').onclick = () => saveSettingsPayload({
+  custom_models_dir: document.getElementById('pathModelsInput').value.trim(),
+  custom_chats_dir: document.getElementById('pathChatsInput').value.trim(),
+  custom_media_out_dir: document.getElementById('pathOutputsInput').value.trim(),
+  custom_cache_dir: document.getElementById('pathCacheInput').value.trim(),
+  custom_venvs_dir: document.getElementById('pathVenvsInput').value.trim(),
+  custom_workspaces_dir: document.getElementById('pathWorkspacesInput').value.trim()
+});
+document.getElementById('savePythonPathBtn').onclick = async () => {
+  await saveSettingsPayload({ python_executable: document.getElementById('pythonPathInput').value.trim() });
+  loadPythonStatus();
+};
+document.getElementById('pyInstallPortableBtn').onclick = async () => {
+  const btn = document.getElementById('pyInstallPortableBtn');
+  btn.disabled = true;
+  showToast(tUi('settings.python_installing'));
+  try {
+    const r = await fetch('/api/python/install-portable', { method: 'POST' });
+    const d = await r.json();
+    s)LAIS_HTML",
+            R"LAIS_HTML(howToast(d.ok ? ('Python OK: ' + (d.python || '')) : (d.error || 'Error'));
+    loadPythonStatus();
+  } finally { btn.disabled = false; }
+};
+document.getElementById('pyOpenConsoleBtn').onclick = async () => {
+  const r = await fetch('/api/python/open-console', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ chat_id: currentChatId })
+  });
+  const d = await r.json();
+  showToast(d.ok ? 'Console opened' : (d.error || 'Error'));
+};
+document.getElementById('pipRunBtn').onclick = async () => {
+  const args = document.getElementById('pipCmdInput').value.trim();
+  if (!args) return;
+  const out = document.getElementById('pipConsoleOut');
+  out.classList.add('visible');
+  out.textContent = 'Running pip ' + args + ' ...';
+  const r = await fetch('/api/python/pip', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ args, chat_id: currentChatId })
+  });
+  const d = await r.json();
+  out.textContent = (d.output || d.error || 'Done');
+};
+document.getElementById('cleanUnusedVenvsBtn').onclick = async () => {
+  if (!confirm(tUi('settings.python_confirm_clean'))) return;
+  const r = await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ mode: 'unused' }) });
+  const d = await r.json();
+  showToast(`Cleaned ${d.removed || 0} (${fmtBytes(d.freed_bytes || 0)})`);
+  loadPythonStatus();
+};
+document.getElementById('cleanAllVenvsBtn').onclick = async () => {
+  if (!confirm(tUi('settings.python_confirm_clean'))) return;
+  const r = await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ mode: 'all' }) });
+  const d = await r.json();
+  showToast(`Cleaned ${d.removed || 0} (${fmtBytes(d.freed_bytes || 0)})`);
+  loadPythonStatus();
+};
+document.getElementById('clearCacheBtn').onclick = async () => {
+  if (!confirm(tUi('settings.cache_confirm'))) return;
+  const r = await fetch('/api/cache/clear', { method: 'POST' });
+  const d = await r.json();
+  showToast(`Freed ${fmtBytes(d.freed_bytes || 0)}`);
+  loadCacheStatus();
+};
+document.getElementById('refreshCacheBtn').onclick = loadCacheStatus;
+
+// Models modal controls
+document.getElementById('modelsOpenBtn').onclick = () => {
+  document.getElementById('modelsModal').classList.add('open');
+  loadCatalog();
+};
+document.getElementById('modelsCloseBtn').onclick = () => document.getElementById('modelsModal').classList.remove('open');
+document.getElementById('modelsRefreshBtn').onclick = loadCatalog;
+document.getElementById('modelsOpenFolderBtn').onclick = () => fetch('/api/models/open-folder', { method: 'POST' });
+document.getElementById('dlCancelBtn').onclick = () => fetch('/api/models/cancel', { method: 'POST' });
+document.getElementById('modelsInstallAllBtn').onclick = async () => {
+  await fetch('/api/models/download-batch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ all_missing: true }) });
+  startDlPolling();
+};
+document.getElementById('modelsTabs').onclick = ev => {
+  const btn = ev.target.closest('.tab-btn');
+  if (!btn) return;
+  document.querySelectorAll('#modelsTabs .tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('#modelsModal .tab-pane').forEach(p => p.classList.toggle('active', p.id === 'mtab-' + btn.dataset.tab));
+};
+document.getElementById('hfSearchBtn').onclick = searchHf;
+document.getElementById('hfSearchInput').addEventListener('keydown', ev => { if (ev.key === 'Enter') searchHf(); });
+document.getElementById('hfFilesCloseBtn').onclick = () => document.getElementById('hfFilesBox').classList.add('hidden');
+
+// Init
+setTheme(localStorage.getItem('lais_theme') || 'dark');
+loadLanguage(currentLang);
+loadSettings();
+refreshChats();
+pollStatus();
+setInterval(pollStatus, 3000);
 </script>
 </body>
 </html>
@@ -1507,12 +1615,12 @@ async function sendPrompt() {
         };
         std::size_t total = 0;
         for (auto sv : kChunks) total += sv.size();
-        std::string out;
-        out.reserve(total);
-        for (auto sv : kChunks) out.append(sv.data(), sv.size());
-        return out;
+        std::string res;
+        res.reserve(total);
+        for (auto sv : kChunks) res.append(sv.data(), sv.size());
+        return res;
     }();
-    return html;
+    return kHtml;
 }
 
 } // namespace lais

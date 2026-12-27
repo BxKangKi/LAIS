@@ -258,7 +258,7 @@ PYEOF
     fi
 
     export NVCC_PREPEND_FLAGS="-allow-unsupported-compiler -w -I${COMPAT_DIR}"
-    export NVCC_APPEND_FLAGS="-w -Xcompiler -w,-Wno-unused-parameter,-Wno-unused-variable,-Wno-sign-compare,-Wno-deprecated-declarations"
+    export NVCC_APPEND_FLAGS="-w -diag-suppress=221 -Xcompiler -w,-Wno-unused-parameter,-Wno-unused-variable,-Wno-sign-compare,-Wno-deprecated-declarations"
     export NVCC_THREADS=2
 
     GPU_ARCH="$(PATH="/usr/lib/wsl/lib:${PATH}" nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -dc '0-9' || true)"
@@ -388,6 +388,7 @@ if [ "${LAIS_ONLY}" -eq 0 ]; then
 
         # shellcheck disable=SC2086
         if ! (cmake -S "${SD_DIR}" -B "${SD_DIR}/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_CXX_FLAGS="-Wno-narrowing -Wno-sign-compare -Wno-conversion" \
                 ${SD_CUDA_OPT} -DSD_BUILD_SHARED_LIBS=OFF ${CUDA_CMAKE_FLAGS} && \
               cmake --build "${SD_DIR}/build" --config Release -j"${BUILD_JOBS}"); then
             rm -rf "${SD_DIR}/build/CMakeCache.txt" "${SD_DIR}/build/CMakeFiles"
@@ -474,7 +475,7 @@ else
     echo -e "\033[1;33m  ->\033[0m WebKitGTK dev headers not found; building CLI mode (install libwebkit2gtk-4.1-dev for desktop window)."
 fi
 
-MODULES=(common telemetry crypto_pake coordinator local_bridge engine_manager linux_desktop main line_editor)
+MODULES=(common telemetry python_runtime coordinator local_bridge engine_manager linux_desktop main line_editor)
 for mod in "${MODULES[@]}"; do
     "${CXX_COMPILER}" -std=c++20 -O3 -DNDEBUG -fno-plt \
         -Wall -Wextra -Wno-unused-result -Wno-restrict -I"${SCRIPT_DIR}/src" -pthread \
@@ -488,7 +489,7 @@ for mod in "${MODULES[@]}"; do
     OBJ_FILES+=("${OBJ_DIR}/${mod}.o")
 done
 
-"${CXX_COMPILER}" -std=c++20 -O3 -DNDEBUG -pthread "${OBJ_FILES[@]}" "${WEBKIT_LIBS[@]}" -o "${RAW_BIN}"
+"${CXX_COMPILER}" -std=c++20 -O3 -DNDEBUG -pthread "${OBJ_FILES[@]}" "${WEBKIT_LIBS[@]}" -ldl -o "${RAW_BIN}"
 strip -s "${RAW_BIN}" 2>/dev/null || true
 chmod 0755 "${RAW_BIN}"
 
@@ -634,7 +635,7 @@ with zipfile.ZipFile(backup_zip, "w", compression=zipfile.ZIP_DEFLATED, compress
         zf.write(up, arcname="lais/data/user.json")
 
     for src_file in [
-        "common.hpp", "common.cpp", "crypto_pake.hpp", "crypto_pake.cpp",
+        "common.hpp", "common.cpp", "python_runtime.hpp", "python_runtime.cpp",
         "telemetry.cpp", "coordinator.cpp", "webui.hpp", "local_bridge.hpp", "local_bridge.cpp", "win_desktop.hpp", "win_desktop.cpp", "linux_desktop.hpp", "linux_desktop.cpp",
         "engine_manager.cpp", "main.cpp", "line_editor.cpp", "line_editor.hpp"
     ]:

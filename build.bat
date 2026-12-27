@@ -1,6 +1,6 @@
 @echo off
 REM ==============================================================================
-REM LAIS (Local AI Studio) v3.8.5 - Single Static Windows x64 Builder & Packager
+REM LAIS (Local AI Studio) v3.9.0 - Single Static Windows x64 Builder & Packager
 REM ------------------------------------------------------------------------------
 REM Stores ALL build caches & artifacts under .\build\ (engines, cache, obj,
 REM LAIS.exe, lais.zip, build.log) and installs runtime files into %LAIS_DIR%.
@@ -118,7 +118,7 @@ for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractiv
 for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractive -Command "(Get-Content -Raw -Encoding UTF8 '%SOURCES_JSON%' | ConvertFrom-Json).acestep_cpp_repo"`) do set "ACE_REPO=%%i"
 
 echo ==============================================================================
-echo  LAIS (Local AI Studio) v3.8.5 - Single Static Windows x64 Builder ^& Packager
+echo  LAIS (Local AI Studio) v3.9.0 - Single Static Windows x64 Builder ^& Packager
 echo ==============================================================================
 
 set "VS_PATH="
@@ -187,6 +187,8 @@ for /f "usebackq tokens=*" %%g in (`powershell -NoLogo -NoProfile -NonInteractiv
     set "GPU_ARCH=%%g"
 )
 if "!GPU_ARCH!"=="" set "GPU_ARCH=native"
+set "NVCC_APPEND_FLAGS=-diag-suppress=221 -diag-suppress=177 -diag-suppress=550"
+set "NVCC_THREADS=2"
 set "CUDA_CMAKE_FLAGS=-DCMAKE_CUDA_ARCHITECTURES=!GPU_ARCH! -DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler"
 if defined NVCC_CMAKE set "CUDACXX=!NVCC_CMAKE!"
 echo [2/5] Detected NVIDIA CUDA Toolkit (GPU Arch: !GPU_ARCH!)
@@ -320,7 +322,7 @@ if "!BUILD_LLAMA!"=="1" (
     if "%HAS_CUDA%"=="1" (set "GGML_CUDA_OPT=-DGGML_CUDA=ON") else (set "GGML_CUDA_OPT=-DGGML_CUDA=OFF")
     if exist "!LLAMA_DIR!\build\CMakeCache.txt" del /Q "!LLAMA_DIR!\build\CMakeCache.txt"
     if exist "!LLAMA_DIR!\build\CMakeFiles" rmdir /S /Q "!LLAMA_DIR!\build\CMakeFiles"
-    cmake -S "!LLAMA_DIR!" -B "!LLAMA_DIR!\build" !CMAKE_GEN_FLAGS! -DCMAKE_BUILD_TYPE=Release !GGML_CUDA_OPT! -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON !CUDA_CMAKE_FLAGS!
+    cmake -S "!LLAMA_DIR!" -B "!LLAMA_DIR!\build" !CMAKE_GEN_FLAGS! -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /wd4267 /wd4244" !GGML_CUDA_OPT! -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON !CUDA_CMAKE_FLAGS!
     if errorlevel 1 goto :fail
     cmake --build "!LLAMA_DIR!\build" --config Release --target llama-server llama-cli -j %BUILD_JOBS%
     if errorlevel 1 goto :fail
@@ -353,7 +355,7 @@ if "!BUILD_SD!"=="1" (
     if "%HAS_CUDA%"=="1" (set "SD_CUDA_OPT=-DSD_CUDA=ON") else (set "SD_CUDA_OPT=-DSD_CUDA=OFF")
     if exist "!SD_DIR!\build\CMakeCache.txt" del /Q "!SD_DIR!\build\CMakeCache.txt"
     if exist "!SD_DIR!\build\CMakeFiles" rmdir /S /Q "!SD_DIR!\build\CMakeFiles"
-    cmake -S "!SD_DIR!" -B "!SD_DIR!\build" !CMAKE_GEN_FLAGS! -DCMAKE_BUILD_TYPE=Release !SD_CUDA_OPT! -DSD_BUILD_SHARED_LIBS=OFF !CUDA_CMAKE_FLAGS!
+    cmake -S "!SD_DIR!" -B "!SD_DIR!\build" !CMAKE_GEN_FLAGS! -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHs /EHc- /wd4267 /wd4244" !SD_CUDA_OPT! -DSD_BUILD_SHARED_LIBS=OFF !CUDA_CMAKE_FLAGS!
     if errorlevel 1 goto :fail
     cmake --build "!SD_DIR!\build" --config Release -j %BUILD_JOBS%
     if errorlevel 1 goto :fail
@@ -383,7 +385,7 @@ if "!BUILD_ACE!"=="1" (
     )
     if exist "!ACE_DIR!\build\CMakeCache.txt" del /Q "!ACE_DIR!\build\CMakeCache.txt"
     if exist "!ACE_DIR!\build\CMakeFiles" rmdir /S /Q "!ACE_DIR!\build\CMakeFiles"
-    cmake -S "!ACE_DIR!" -B "!ACE_DIR!\build" !CMAKE_GEN_FLAGS! -DCMAKE_BUILD_TYPE=Release !ACE_CUDA_OPT! -DBUILD_SHARED_LIBS=OFF !CUDA_CMAKE_FLAGS!
+    cmake -S "!ACE_DIR!" -B "!ACE_DIR!\build" !CMAKE_GEN_FLAGS! -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /wd4267 /wd4244" !ACE_CUDA_OPT! -DBUILD_SHARED_LIBS=OFF !CUDA_CMAKE_FLAGS!
     if errorlevel 1 goto :fail
     cmake --build "!ACE_DIR!\build" --config Release -j %BUILD_JOBS%
     if errorlevel 1 goto :fail
@@ -454,6 +456,7 @@ if not errorlevel 1 (
             /I"%SCRIPT_DIR%\src" /I"%WV2_INC%" ^
             "%SCRIPT_DIR%\src\common.cpp" ^
             "%SCRIPT_DIR%\src\telemetry.cpp" ^
+            "%SCRIPT_DIR%\src\python_runtime.cpp" ^
             "%SCRIPT_DIR%\src\coordinator.cpp" ^
             "%SCRIPT_DIR%\src\local_bridge.cpp" ^
             "%SCRIPT_DIR%\src\engine_manager.cpp" ^
@@ -468,6 +471,7 @@ if not errorlevel 1 (
             /I"%SCRIPT_DIR%\src" ^
             "%SCRIPT_DIR%\src\common.cpp" ^
             "%SCRIPT_DIR%\src\telemetry.cpp" ^
+            "%SCRIPT_DIR%\src\python_runtime.cpp" ^
             "%SCRIPT_DIR%\src\coordinator.cpp" ^
             "%SCRIPT_DIR%\src\local_bridge.cpp" ^
             "%SCRIPT_DIR%\src\engine_manager.cpp" ^
@@ -492,6 +496,7 @@ if not errorlevel 1 (
         g++.exe -std=c++20 -O3 -flto -static -mwindows -DNDEBUG -pthread -I"%SCRIPT_DIR%\src" ^
             "%SCRIPT_DIR%\src\common.cpp" ^
             "%SCRIPT_DIR%\src\telemetry.cpp" ^
+            "%SCRIPT_DIR%\src\python_runtime.cpp" ^
             "%SCRIPT_DIR%\src\coordinator.cpp" ^
             "%SCRIPT_DIR%\src\local_bridge.cpp" ^
             "%SCRIPT_DIR%\src\engine_manager.cpp" ^

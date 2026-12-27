@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.7.0 - Common Declarations, Config & ChatStore
+// LAIS (Local AI Studio) v3.9.0 - Common Declarations, Config & ChatStore
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -42,11 +42,11 @@
 #include <cmath>
 #include <csignal>
 #include <cstdint>
-#include <exception>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -57,8 +57,8 @@
 #include <mutex>
 #include <optional>
 #include <random>
-#include <sstream>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -69,7 +69,7 @@ namespace lais {
 
 namespace fs = std::filesystem;
 
-inline constexpr const char* LAIS_VERSION = "3.8.0";
+inline constexpr const char* LAIS_VERSION = "3.9.0";
 
 #ifdef _WIN32
 using socket_t = SOCKET;
@@ -106,6 +106,7 @@ std::string current_timestamp_iso();
 bool contains_non_ascii(std::string_view sv);
 bool contains_explicit_nsfw_intent(std::string_view sv);
 int64_t generate_random_seed();
+std::string base64_decode_bytes(std::string_view input);
 
 // Cancellation belongs to one HTTP request, including its queued work and children.
 struct GenerationCancelled : std::exception {
@@ -195,26 +196,41 @@ struct ModelAsset {
 struct Config {
     std::string home_dir;
     std::string cuda_home        = "/usr/local/cuda";
-    std::string lais_dir;        // ~/lais
-    std::string bin_dir;         // ~/lais/bin
-    std::string configs_dir;     // ~/lais/configs
-    std::string data_dir;        // ~/lais/data
-    std::string chats_dir;       // ~/lais/chats
-    std::string engines_dir;     // ~/lais/engines
-    std::string models_dir;      // ~/lais/models
-    std::string cache_dir;       // ~/lais/cache
-    std::string media_out_dir;   // ~/lais/outputs
-    std::string logs_dir;        // ~/lais/logs
-    std::string config_file;     // ~/lais/configs/settings.json
-    std::string sources_file;    // ~/lais/configs/sources.json
-    std::string models_file;     // ~/lais/configs/models.json
-    std::string sessions_file;   // ~/lais/data/sessions.json
-    std::string history_file;    // ~/lais/history.log
+    std::string lais_dir;        // <exe_dir>/LAIS or $LAIS_HOME
+    std::string bin_dir;         // <lais_dir>/cache/bin
+    std::string configs_dir;     // <lais_dir>/configs
+    std::string data_dir;        // <lais_dir>/cache/data
+    std::string chats_dir;       // <lais_dir>/chats (customizable)
+    std::string engines_dir;     // <lais_dir>/cache/engines
+    std::string models_dir;      // <lais_dir>/models (customizable)
+    std::string cache_dir;       // <lais_dir>/cache (customizable)
+    std::string media_out_dir;   // <lais_dir>/outputs (customizable)
+    std::string logs_dir;        // <lais_dir>/logs
+    std::string python_dir;      // <lais_dir>/python (portable Python runtime)
+    std::string venvs_dir;       // <lais_dir>/venvs (per-chat venvs, customizable)
+    std::string workspaces_dir;  // <lais_dir>/workspaces (per-chat workspaces, customizable)
+    std::string vram_chunks_dir; // <cache_dir>/vram_chunks
+    std::string config_file;     // <lais_dir>/configs/settings.json
+    std::string sources_file;    // <lais_dir>/configs/sources.json
+    std::string models_file;     // <lais_dir>/configs/models.json
+    std::string sessions_file;   // <data_dir>/sessions.json
+    std::string history_file;    // <cache_dir>/history.log
+
+    // User-customizable path overrides (empty = default inside lais_dir)
+    std::string python_executable;
+    std::string custom_models_dir;
+    std::string custom_chats_dir;
+    std::string custom_media_out_dir;
+    std::string custom_cache_dir;
+    std::string custom_venvs_dir;
+    std::string custom_workspaces_dir;
+    std::string hf_token;
 
     int         llama_port         = 18080;
     std::string default_tier       = "auto";
     bool        default_uncensored = false; // Default: Safe Mode (Censored / Aligned)
     long        idle_timeout_sec   = 45;
+    bool        vram_chunk_offload = true;  // Chunked / temp-file offload when VRAM is tight
 
     long vram_reserve_mb         = 2048;
     long vram_high_llm_min_mb    = 14592;
@@ -237,18 +253,26 @@ struct Config {
     std::string cuda_keyring_deb_url;
     std::string cuda_apt_package;
     std::string miniforge_linux_x86_64_url;
+    std::string python_portable_win_url;
+    std::string python_portable_linux_url;
 
     std::map<std::string, std::string> roles;
     std::vector<ModelAsset>            models;
     json::Value                       generation_profiles;
 
+    // Cached mtimes to avoid redundant JSON parsing on every inference turn
+    std::int64_t settings_mtime_ = 0;
+    std::int64_t models_mtime_   = 0;
+
     void init_paths();
+    void apply_custom_paths();
     void ensure_directories() const;
     void sync_seed_configs(const char* argv0 = nullptr) const;
     bool load_settings_json();
     bool load_sources_json();
     bool load_models_json();
     bool load_config_file();
+    bool reload_if_changed();
     bool save_config_file() const;
     std::string role_filename(std::string_view role_key) const;
     const json::Value& generation_profile(std::string_view key) const;
@@ -346,6 +370,8 @@ public:
     explicit InferenceCoordinator(const Config& cfg);
     ~InferenceCoordinator();
 
+    void update_config(const Config& cfg);
+
     struct RouteDecision {
         std::string modality;
         std::string selected_tier;
@@ -377,7 +403,9 @@ public:
         const std::string& tier_override,
         bool uncensored = false,
         const std::string& chat_id = "",
-        const std::string& attached_name = "");
+        const std::string& attached_name = "",
+        bool python_exec_on = false,
+        const std::string& file_base64 = "");
 
     std::string handle_image_generation(
         const std::string& prompt,
@@ -400,7 +428,8 @@ public:
         bool uncensored = false,
         int64_t seed = -1,
         const std::string& chat_id = "",
-        const std::string& attached_name = "");
+        const std::string& attached_name = "",
+        int duration_sec = 0);
 
     std::string handle_music_generation(
         const std::string& tags,
@@ -436,9 +465,6 @@ private:
     void ensure_engine_binaries_ready_locked();
     bool ensure_model_file_ready_locked(const fs::path& model_path, std::string_view filename);
 
-    // Translates non-English (Korean, Japanese, Chinese, etc.) prompts into detailed
-    // English visual descriptions for Flux.1-dev (whose T5-v1_1-XXL + CLIP-L encoders
-    // are English-only) and Wan 2.1 before unloading llama-server.
     std::string translate_media_prompt_to_english_locked(
         const std::string& raw_prompt,
         bool uncensored,
@@ -454,7 +480,9 @@ private:
     bool ensure_llama_server_locked(
         const std::string& model_path,
         const std::string& mmproj_path,
-        const std::string& model_name);
+        const std::string& model_name,
+        bool low_vram_offload = false,
+        int ngl_override = -1);
 
     static std::string make_error_json(const std::string& err, const RouteDecision& r);
     static std::string make_media_json(
@@ -467,6 +495,5 @@ private:
         const RouteDecision& r,
         const MemoryStats& after);
 };
-
 
 } // namespace lais

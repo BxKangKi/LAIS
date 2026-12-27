@@ -299,6 +299,47 @@ int64_t generate_random_seed() {
     return dist(s_rng);
 }
 
+std::string base64_decode_bytes(std::string_view input) {
+    // Strip optional data URI prefix (e.g. "data:application/zip;base64,...")
+    std::size_t comma = input.find(',');
+    if (comma != std::string_view::npos && comma < 128 && input.substr(0, 5) == "data:") {
+        input = input.substr(comma + 1);
+    }
+    static const int8_t kTable[256] = {
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
+        52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
+        -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
+        15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+        -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
+        41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+    };
+    std::string out;
+    out.reserve((input.size() * 3) / 4);
+    int val = 0, valb = -8;
+    for (unsigned char c : input) {
+        if (c == '=') break;
+        int8_t d = kTable[c];
+        if (d < 0) continue;
+        val = (val << 6) + d;
+        valb += 6;
+        if (valb >= 0) {
+            out.push_back(static_cast<char>((val >> valb) & 0xFF));
+            valb -= 8;
+        }
+    }
+    return out;
+}
+
 // Use a private process group/job so Stop also ends descendants (curl, CUDA
 // generators and converters). A temporary file avoids a full stdout pipe blocking
 // cancellation. CLI commands outside a generation retain their original behavior.
@@ -501,11 +542,16 @@ bool write_file_atomic(const fs::path& path, std::string_view content, int mode)
 }
 
 std::string read_file_bytes(const fs::path& path) {
-    std::ifstream ifs(path, std::ios::binary);
+    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
     if (!ifs) return {};
-    std::ostringstream oss;
-    oss << ifs.rdbuf();
-    return oss.str();
+    const auto end_pos = ifs.tellg();
+    if (end_pos <= 0) return {};
+    std::string out(static_cast<std::size_t>(end_pos), '\0');
+    ifs.seekg(0, std::ios::beg);
+    if (!ifs.read(out.data(), static_cast<std::streamsize>(out.size()))) {
+        out.resize(static_cast<std::size_t>(ifs.gcount()));
+    }
+    return out;
 }
 
 uint64_t directory_size_bytes(const fs::path& root) {
@@ -811,20 +857,35 @@ std::string escape(std::string_view sv) {
 // Config Implementation
 // ------------------------------------------------------------------------------
 void Config::init_paths() {
-    cache_dir     = lais_dir + "/cache";
-    bin_dir       = cache_dir + "/bin";
-    engines_dir   = cache_dir + "/engines";
-    data_dir      = cache_dir + "/data";
-    configs_dir   = lais_dir + "/configs";
-    chats_dir     = lais_dir + "/chats";
-    models_dir    = lais_dir + "/models";
-    media_out_dir = lais_dir + "/outputs";
-    logs_dir      = lais_dir + "/logs";
-    config_file   = configs_dir + "/settings.json";
-    sources_file  = configs_dir + "/sources.json";
-    models_file   = configs_dir + "/models.json";
-    sessions_file = data_dir + "/sessions.json";
-    history_file  = cache_dir + "/history.log";
+    cache_dir       = lais_dir + "/cache";
+    bin_dir         = cache_dir + "/bin";
+    engines_dir     = cache_dir + "/engines";
+    data_dir        = cache_dir + "/data";
+    configs_dir     = lais_dir + "/configs";
+    chats_dir       = lais_dir + "/chats";
+    models_dir      = lais_dir + "/models";
+    media_out_dir   = lais_dir + "/outputs";
+    logs_dir        = lais_dir + "/logs";
+    python_dir      = lais_dir + "/python";
+    venvs_dir       = lais_dir + "/venvs";
+    workspaces_dir  = lais_dir + "/workspaces";
+    vram_chunks_dir = cache_dir + "/vram_chunks";
+    config_file     = configs_dir + "/settings.json";
+    sources_file    = configs_dir + "/sources.json";
+    models_file     = configs_dir + "/models.json";
+    sessions_file   = data_dir + "/sessions.json";
+    history_file    = cache_dir + "/history.log";
+}
+
+void Config::apply_custom_paths() {
+    cache_dir       = custom_cache_dir.empty()      ? (lais_dir + "/cache")      : custom_cache_dir;
+    models_dir      = custom_models_dir.empty()     ? (lais_dir + "/models")     : custom_models_dir;
+    chats_dir       = custom_chats_dir.empty()      ? (lais_dir + "/chats")      : custom_chats_dir;
+    media_out_dir   = custom_media_out_dir.empty()  ? (lais_dir + "/outputs")    : custom_media_out_dir;
+    venvs_dir       = custom_venvs_dir.empty()      ? (lais_dir + "/venvs")      : custom_venvs_dir;
+    workspaces_dir  = custom_workspaces_dir.empty() ? (lais_dir + "/workspaces") : custom_workspaces_dir;
+    vram_chunks_dir = cache_dir + "/vram_chunks";
+    history_file    = cache_dir + "/history.log";
 }
 
 void Config::ensure_directories() const {
@@ -840,15 +901,24 @@ void Config::ensure_directories() const {
     fs::create_directories(models_dir + "/text_encoders", ec);
     fs::create_directories(models_dir + "/vae", ec);
     fs::create_directories(models_dir + "/music", ec);
-    fs::create_directories(cache_dir, ec);
+    fs::create_directories(models_dir + "/lora", ec);
     fs::create_directories(cache_dir + "/tmp", ec);
     fs::create_directories(cache_dir + "/hf", ec);
+    fs::create_directories(cache_dir + "/pip", ec);
+    fs::create_directories(vram_chunks_dir, ec);
     fs::create_directories(media_out_dir, ec);
     fs::create_directories(logs_dir, ec);
+    fs::create_directories(python_dir, ec);
+    fs::create_directories(venvs_dir, ec);
+    fs::create_directories(workspaces_dir, ec);
 
     set_env_var("XDG_CACHE_HOME", cache_dir.c_str());
     set_env_var("HF_HOME", (cache_dir + "/hf").c_str());
+    set_env_var("PIP_CACHE_DIR", (cache_dir + "/pip").c_str());
     set_env_var("TMPDIR", (cache_dir + "/tmp").c_str());
+    if (!hf_token.empty()) {
+        set_env_var("HF_TOKEN", hf_token.c_str());
+    }
 }
 
 // Upgrade an older catalog once, preserving both the old file and same-version edits.
@@ -943,9 +1013,20 @@ bool Config::load_settings_json() {
     dram_high_vid_min_mb   = j.get_int("dram_high_vid_min_mb", dram_high_vid_min_mb);
     vram_high_mus_min_mb   = j.get_int("vram_high_mus_min_mb", vram_high_mus_min_mb);
     dram_high_mus_min_mb   = j.get_int("dram_high_mus_min_mb", dram_high_mus_min_mb);
+    vram_chunk_offload     = j.get_bool("vram_chunk_offload", vram_chunk_offload);
     cuda_home              = j.get_string("cuda_home", cuda_home);
     rag_search_url         = j.get_string("rag_search_url", rag_search_url);
     http_user_agent        = j.get_string("http_user_agent", http_user_agent);
+    python_executable      = trim_copy(j.get_string("python_executable", python_executable));
+    custom_models_dir      = trim_copy(j.get_string("custom_models_dir", custom_models_dir));
+    custom_chats_dir       = trim_copy(j.get_string("custom_chats_dir", custom_chats_dir));
+    custom_media_out_dir   = trim_copy(j.get_string("custom_media_out_dir", custom_media_out_dir));
+    custom_cache_dir       = trim_copy(j.get_string("custom_cache_dir", custom_cache_dir));
+    custom_venvs_dir       = trim_copy(j.get_string("custom_venvs_dir", custom_venvs_dir));
+    custom_workspaces_dir  = trim_copy(j.get_string("custom_workspaces_dir", custom_workspaces_dir));
+    hf_token               = trim_copy(j.get_string("hf_token", hf_token));
+    apply_custom_paths();
+    ensure_directories();
     return true;
 }
 
@@ -966,6 +1047,8 @@ bool Config::load_sources_json() {
     cuda_keyring_deb_url       = j.get_string("cuda_keyring_deb_url", cuda_keyring_deb_url);
     cuda_apt_package           = j.get_string("cuda_apt_package", cuda_apt_package);
     miniforge_linux_x86_64_url = j.get_string("miniforge_linux_x86_64_url", miniforge_linux_x86_64_url);
+    python_portable_win_url    = j.get_string("python_portable_win_url", python_portable_win_url);
+    python_portable_linux_url  = j.get_string("python_portable_linux_url", python_portable_linux_url);
     return true;
 }
 
@@ -1038,11 +1121,38 @@ const json::Value& Config::generation_profile(std::string_view key) const {
     return profile ? *profile : empty;
 }
 
+static std::int64_t file_mtime_ticks(const fs::path& p) {
+    std::error_code ec;
+    if (!fs::exists(p, ec)) return 0;
+    auto ft = fs::last_write_time(p, ec);
+    if (ec) return 0;
+    return static_cast<std::int64_t>(ft.time_since_epoch().count());
+}
+
 bool Config::load_config_file() {
     bool ok_s = load_settings_json();
     load_sources_json();
     load_models_json();
+    settings_mtime_ = file_mtime_ticks(config_file);
+    models_mtime_   = file_mtime_ticks(models_file);
     return ok_s;
+}
+
+bool Config::reload_if_changed() {
+    const auto sm = file_mtime_ticks(config_file);
+    const auto mm = file_mtime_ticks(models_file);
+    bool reloaded = false;
+    if (sm != settings_mtime_) {
+        load_settings_json();
+        settings_mtime_ = sm;
+        reloaded = true;
+    }
+    if (mm != models_mtime_ || models.empty()) {
+        load_models_json();
+        models_mtime_ = mm;
+        reloaded = true;
+    }
+    return reloaded;
 }
 
 bool Config::save_config_file() const {
@@ -1062,9 +1172,18 @@ bool Config::save_config_file() const {
       << "  \"dram_high_vid_min_mb\": " << dram_high_vid_min_mb << ",\n"
       << "  \"vram_high_mus_min_mb\": " << vram_high_mus_min_mb << ",\n"
       << "  \"dram_high_mus_min_mb\": " << dram_high_mus_min_mb << ",\n"
+      << "  \"vram_chunk_offload\": " << (vram_chunk_offload ? "true" : "false") << ",\n"
       << "  \"cuda_home\": \"" << json::escape(cuda_home) << "\",\n"
       << "  \"rag_search_url\": \"" << json::escape(rag_search_url) << "\",\n"
-      << "  \"http_user_agent\": \"" << json::escape(http_user_agent) << "\"\n"
+      << "  \"http_user_agent\": \"" << json::escape(http_user_agent) << "\",\n"
+      << "  \"python_executable\": \"" << json::escape(python_executable) << "\",\n"
+      << "  \"custom_models_dir\": \"" << json::escape(custom_models_dir) << "\",\n"
+      << "  \"custom_chats_dir\": \"" << json::escape(custom_chats_dir) << "\",\n"
+      << "  \"custom_media_out_dir\": \"" << json::escape(custom_media_out_dir) << "\",\n"
+      << "  \"custom_cache_dir\": \"" << json::escape(custom_cache_dir) << "\",\n"
+      << "  \"custom_venvs_dir\": \"" << json::escape(custom_venvs_dir) << "\",\n"
+      << "  \"custom_workspaces_dir\": \"" << json::escape(custom_workspaces_dir) << "\",\n"
+      << "  \"hf_token\": \"" << json::escape(hf_token) << "\"\n"
       << "}\n";
     return write_file_atomic(config_file, o.str(), 0644);
 }

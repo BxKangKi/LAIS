@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #include "common.hpp"
+#include "python_runtime.hpp"
 #include <cerrno>
 
 namespace lais {
@@ -45,11 +46,16 @@ static long profile_minimum(const json::Value& profile, std::string_view key, lo
     return std::max(setting, profile.get_int(key, setting));
 }
 
-static std::string sd_memory_options(const Config& cfg) {
+static std::string sd_memory_options(const Config& cfg, bool low_vram_offload = false) {
     std::ostringstream options;
-    // Keep weights and compute on CUDA. A failed fit must not silently become CPU inference.
-    options << " --backend cuda0 --params-backend cuda0 --auto-fit off --vae-tiling --flash-attn on"
-            << " --max-vram -" << (std::max(2048L, cfg.vram_reserve_mb) / 1024.0);
+    if (low_vram_offload) {
+        // Chunked / offloaded mode when VRAM is tight: offload text encoders & VAE to CPU with tiling.
+        options << " --offload-to-cpu --clip-on-cpu --vae-on-cpu --vae-tiling --flash-attn on"
+                << " --max-vram -" << (std::max(2048L, cfg.vram_reserve_mb) / 1024.0);
+    } else {
+        options << " --backend cuda0 --params-backend cuda0 --auto-fit off --vae-tiling --flash-attn on"
+                << " --max-vram -" << (std::max(2048L, cfg.vram_reserve_mb) / 1024.0);
+    }
     return options.str();
 }
 
@@ -422,6 +428,16 @@ InferenceCoordinator::~InferenceCoordinator() {
     stop_llama_server_locked();
 }
 
+void InferenceCoordinator::update_config(const Config& cfg) {
+    std::lock_guard<std::mutex> lk(exec_mu_);
+    const bool need_restart = (cfg_.models_dir != cfg.models_dir || cfg_.llama_port != cfg.llama_port);
+    if (need_restart) {
+        stop_llama_server_locked();
+    }
+    cfg_ = cfg;
+    cfg_.ensure_directories();
+}
+
 MemoryStats InferenceCoordinator::get_cached_stats() const {
     std::lock_guard<std::mutex> lk(state_mu_);
     return cached_stats_;
@@ -774,8 +790,7 @@ InferenceCoordinator::RouteDecision InferenceCoordinator::select_text_model_lock
     bool uncensored) {
 
     (void)reasoning_on;
-    cfg_.sync_seed_configs();
-    cfg_.load_config_file();
+    cfg_.reload_if_changed();
 
     RouteDecision d;
     d.modality = task_mode == "coder" ? "coder" : "chat";
@@ -827,6 +842,25 @@ InferenceCoordinator::RouteDecision InferenceCoordinator::select_text_model_lock
     return d;
 }
 
+static std::string extract_xml_tag_block(std::string_view text, std::string_view tag_name) {
+    std::string open_tag;
+    open_tag.reserve(tag_name.size() + 2);
+    open_tag.push_back('<');
+    open_tag.append(tag_name.data(), tag_name.size());
+    open_tag.push_back('>');
+    std::string close_tag;
+    close_tag.reserve(tag_name.size() + 3);
+    close_tag.append("</", 2);
+    close_tag.append(tag_name.data(), tag_name.size());
+    close_tag.push_back('>');
+    std::size_t p1 = text.find(open_tag);
+    if (p1 == std::string_view::npos) return {};
+    std::size_t start = p1 + open_tag.size();
+    std::size_t p2 = text.find(close_tag, start);
+    if (p2 == std::string_view::npos) return {};
+    return trim_copy(text.substr(start, p2 - start));
+}
+
 std::string InferenceCoordinator::handle_chat_completion(
     const std::string& prompt,
     const std::string& system_prompt,
@@ -837,7 +871,9 @@ std::string InferenceCoordinator::handle_chat_completion(
     const std::string& tier_override,
     bool uncensored,
     const std::string& chat_id,
-    const std::string& attached_name) {
+    const std::string& attached_name,
+    bool python_exec_on,
+    const std::string& file_base64) {
 
     generation_checkpoint();
     std::string rag_context;
@@ -858,8 +894,17 @@ std::string InferenceCoordinator::handle_chat_completion(
     }
     const auto& eco_profile = mode_profile(cfg_, has_image ? "vision" : (task_mode == "coder" ? "coder" : "text"), uncensored, "eco");
     const bool reuse = llama_pid_ > 0 && active_llm_path_ == route.model_path && active_mmproj_path_ == route.aux_model_path;
-    if (!reuse && route.mem_before.vram_free_mb < eco_profile.get_int("min_vram_mb", 10240)) {
-        return make_error_json("Insufficient free VRAM for the Eco CUDA model. Free GPU memory and retry; CPU model offload is disabled.", route);
+    bool use_low_vram_offload = false;
+    int computed_ngl = -1;
+    const long eco_min_vram = eco_profile.get_int("min_vram_mb", 10240);
+    if (!reuse && route.mem_before.vram_free_mb < eco_min_vram) {
+        if (cfg_.vram_chunk_offload) {
+            use_low_vram_offload = true;
+            computed_ngl = std::clamp(static_cast<int>(route.mem_before.vram_free_mb / 380L), 4, 28);
+            route.reason += " • VRAM chunked/layer offload active (temp slot cache in LAIS/cache/vram_chunks).";
+        } else {
+            return make_error_json("Insufficient free VRAM for the Eco CUDA model. Enable VRAM Chunked Offload in Settings or free GPU memory.", route);
+        }
     }
 
     if (route.model_name.empty()) return make_error_json("No model is configured for the requested mode and tier.", route);
@@ -870,23 +915,38 @@ std::string InferenceCoordinator::handle_chat_completion(
 
     if (route.model_name.empty() || !fs::exists(route.model_path)) {
         return make_error_json("Model file not found at " + route.model_path +
-                               ". Run 'setup' or 'install llm' in the LAIS CLI to download models.", route);
+                               ". Open Model Manager or run 'install llm' to download models.", route);
     }
 
-    if (!ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name)) {
+    if (!ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, use_low_vram_offload, computed_ngl)) {
         if (route.selected_tier.rfind("HIGH", 0) == 0 &&
             memory_allocation_failed(fs::path(cfg_.logs_dir) / "llama-server.log")) {
-            log_warn("High tier did not fit in VRAM; retrying the Eco model on CUDA.");
+            log_warn("High tier did not fit in VRAM; retrying Eco model.");
             route = select_text_model_locked(task_mode, reasoning_on, has_image, "eco", uncensored);
             if (route.model_name.empty())
                 return make_error_json("No matching Eco model components are configured for this mode.", route);
             ensure_model_file_ready_locked(route.model_path, route.model_name);
             if (!route.aux_model_path.empty()) ensure_model_file_ready_locked(
                 route.aux_model_path, fs::path(route.aux_model_path).filename().string());
-            if (!ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name)) {
-                return make_error_json("The Eco model could not start on CUDA. Free GPU memory and inspect " + cfg_.logs_dir + "/llama-server.log", route);
+            if (!ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, use_low_vram_offload, computed_ngl)) {
+                if (cfg_.vram_chunk_offload && !use_low_vram_offload) {
+                    log_warn("Eco CUDA model OOM; retrying with VRAM chunked/temp-file offload.");
+                    if (!ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, true, 12)) {
+                        return make_error_json("The Eco model could not start even with VRAM offload. Inspect " + cfg_.logs_dir + "/llama-server.log", route);
+                    }
+                    route.reason += " • Fallback to VRAM chunked offload.";
+                } else {
+                    return make_error_json("The Eco model could not start on CUDA. Free GPU memory and inspect " + cfg_.logs_dir + "/llama-server.log", route);
+                }
             }
             route.reason += " • Retried after a high-tier VRAM allocation failure.";
+        } else if (cfg_.vram_chunk_offload && !use_low_vram_offload &&
+                   memory_allocation_failed(fs::path(cfg_.logs_dir) / "llama-server.log")) {
+            log_warn("Model OOM on full CUDA; retrying with VRAM chunked/temp-file offload.");
+            if (!ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, true, 12)) {
+                return make_error_json("Failed to launch llama-server even with VRAM offload. Inspect " + cfg_.logs_dir + "/llama-server.log", route);
+            }
+            route.reason += " • VRAM chunked offload enabled after OOM.";
         } else {
             return make_error_json("Failed to launch llama-server on CUDA for " + route.model_name +
                                    ". Inspect " + cfg_.logs_dir + "/llama-server.log", route);
@@ -923,103 +983,215 @@ std::string InferenceCoordinator::handle_chat_completion(
         effective_sys += "\nProvide a direct, clear, and concise response without outputting <think> tags.";
     }
 
-    std::vector<ChatTurn> history_turns;
-    if (!chat_id.empty()) {
-        history_turns = ChatStore::load_recent_turns(cfg_, chat_id, 10);
+    // Bind chat_id early so per-chat venv and workspace match the saved session
+    std::string effective_chat_id = ChatStore::sanitize_id(chat_id);
+    if (effective_chat_id.empty()) {
+        effective_chat_id = ChatStore::generate_chat_id();
     }
 
-    std::ostringstream req_json;
-    req_json << "{"
-             << "\"model\":\"" << json::escape(route.model_name) << "\","
-             << "\"stream\":false,"
-             << "\"temperature\":" << (reasoning_on ? "0.6" : "0.7") << ","
-             << "\"max_tokens\":" << (reasoning_on ? 4096 : 2048) << ","
-             << "\"chat_template_kwargs\":{\"enable_thinking\":" << (reasoning_on ? "true" : "false") << "},"
-             << "\"messages\":["
-             << "{\"role\":\"system\",\"content\":\"" << json::escape(effective_sys) << "\"},";
-
-    for (const auto& turn : history_turns) {
-        req_json << "{\"role\":\"" << json::escape(turn.role) << "\","
-                 << "\"content\":\"" << json::escape(turn.content) << "\"},";
-    }
-
-    if (has_image) {
-        std::string data_uri = image_base64;
-        if (data_uri.find("data:image") == std::string::npos) {
-            data_uri = "data:image/jpeg;base64," + data_uri;
-        }
-        req_json << "{\"role\":\"user\",\"content\":["
-                 << "{\"type\":\"text\",\"text\":\"" << json::escape(prompt) << "\"},"
-                 << "{\"type\":\"image_url\",\"image_url\":{\"url\":\"" << json::escape(data_uri) << "\"}}"
-                 << "]}";
-    } else {
-        req_json << "{\"role\":\"user\",\"content\":\"" << json::escape(prompt) << "\"}";
-    }
-    req_json << "]}";
-
-    static std::atomic<uint64_t> req_seq{0};
-    uint64_t seq_val = req_seq.fetch_add(1, std::memory_order_relaxed);
-    std::string raw_resp;
-    const std::string req_payload = req_json.str();
-    if (!local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", req_payload, 600, raw_resp)) {
-        fs::path req_file = fs::path(cfg_.cache_dir) / "tmp" /
-                            ("llama_req_" + std::to_string(get_current_pid()) + "_" +
-                             std::to_string(seq_val) + ".json");
-        write_file_atomic(req_file, req_payload, 0600);
-
-        std::string url = "http://127.0.0.1:" + std::to_string(cfg_.llama_port) + "/v1/chat/completions";
-        std::string curl_cmd = "curl --fail --silent --show-error --max-time 600 "
-                               "-H 'Content-Type: application/json' "
-                               "--data-binary @" + shell_quote(req_file.string()) + " " +
-                               shell_quote(url) + " 2>&1";
-        raw_resp = capture_cmd(curl_cmd);
-        std::error_code ec;
-        fs::remove(req_file, ec);
-    }
-    touch_activity();
-
-    std::string reasoning_txt;
-    std::string content_txt;
-    json::Value parsed = json::parse(raw_resp);
-    if (const json::Value* choices = parsed.get("choices"); choices && choices->is_array()) {
-        const auto& arr = std::get<json::Array>(choices->v);
-        if (!arr.empty() && arr[0].is_object()) {
-            if (const json::Value* msg = arr[0].get("message"); msg && msg->is_object()) {
-                reasoning_txt = trim_copy(msg->get_string("reasoning_content", ""));
-                content_txt   = msg->get_string("content", "");
+    // Stage & auto-extract uploaded project archives or binary files into LAIS/workspaces/<chat_id>
+    std::string effective_prompt = prompt;
+    std::string workspace_notice;
+    bool active_python_mode = python_exec_on || (task_mode == "coder");
+    if (!file_base64.empty() && !attached_name.empty()) {
+        std::string raw_bytes = base64_decode_bytes(file_base64);
+        if (!raw_bytes.empty()) {
+            std::string stage_summary, stage_err;
+            if (stage_and_extract_attachment(cfg_, effective_chat_id, attached_name, raw_bytes, stage_summary, stage_err)) {
+                effective_prompt = stage_summary + "\n\n" + effective_prompt;
+                workspace_notice = stage_summary;
+                active_python_mode = true;
+            } else if (!stage_err.empty()) {
+                workspace_notice = "[Workspace staging warning] " + stage_err;
             }
         }
     }
-    if (content_txt.empty() && reasoning_txt.empty()) {
-        content_txt = parsed.get_string("content", raw_resp);
+
+    if (active_python_mode) {
+        effective_sys +=
+            "\n\n[LAIS Local Python Workspace & Isolated Virtual Environment]\n"
+            "You have an isolated Python virtual environment and working directory inside the LAIS folder "
+            "(working directory: LAIS/workspaces/" + effective_chat_id + ", extracted project files in ./project/).\n"
+            "Whenever you need to inspect files, run calculations, test/edit code, process data, or build archives, "
+            "output a <python_exec>...</python_exec> block containing pure Python code. "
+            "To install packages in this chat's venv, output <pip_install>package1 package2</pip_install>.\n"
+            "After you emit <python_exec> or <pip_install>, LAIS will execute it automatically and return stdout/stderr "
+            "and any created files so you can continue or deliver the final answer. "
+            "Only emit tool tags when you actually want LAIS to execute them; when done, give your final answer without tool tags.";
     }
 
-    std::string inline_thinking;
+    std::vector<ChatTurn> history_turns;
+    if (!chat_id.empty()) {
+        history_turns = ChatStore::load_recent_turns(cfg_, effective_chat_id, 10);
+    }
+
+    static std::atomic<uint64_t> req_seq{0};
+    uint64_t seq_val = req_seq.fetch_add(1, std::memory_order_relaxed);
+
+    auto call_llama_once = [&](const std::vector<ChatTurn>& extra_turns, std::string& out_think, std::string& out_reply) -> bool {
+        std::ostringstream req_json;
+        req_json << "{"
+                 << "\"model\":\"" << json::escape(route.model_name) << "\","
+                 << "\"stream\":false,"
+                 << "\"temperature\":" << (reasoning_on ? "0.6" : "0.7") << ","
+                 << "\"max_tokens\":" << (reasoning_on ? 4096 : 2048) << ","
+                 << "\"chat_template_kwargs\":{\"enable_thinking\":" << (reasoning_on ? "true" : "false") << "},"
+                 << "\"messages\":["
+                 << "{\"role\":\"system\",\"content\":\"" << json::escape(effective_sys) << "\"},";
+
+        for (const auto& turn : history_turns) {
+            req_json << "{\"role\":\"" << json::escape(turn.role) << "\","
+                     << "\"content\":\"" << json::escape(turn.content) << "\"},";
+        }
+
+        if (has_image) {
+            std::string data_uri = image_base64;
+            if (data_uri.find("data:image") == std::string::npos) {
+                data_uri = "data:image/jpeg;base64," + data_uri;
+            }
+            req_json << "{\"role\":\"user\",\"content\":["
+                     << "{\"type\":\"text\",\"text\":\"" << json::escape(effective_prompt) << "\"},"
+                     << "{\"type\":\"image_url\",\"image_url\":{\"url\":\"" << json::escape(data_uri) << "\"}}"
+                     << "]}";
+        } else {
+            req_json << "{\"role\":\"user\",\"content\":\"" << json::escape(effective_prompt) << "\"}";
+        }
+
+        for (const auto& et : extra_turns) {
+            req_json << ",{\"role\":\"" << json::escape(et.role) << "\","
+                     << "\"content\":\"" << json::escape(et.content) << "\"}";
+        }
+        req_json << "]}";
+
+        std::string raw_resp;
+        const std::string req_payload = req_json.str();
+        if (!local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", req_payload, 600, raw_resp)) {
+            fs::path req_file = fs::path(cfg_.cache_dir) / "tmp" /
+                                ("llama_req_" + std::to_string(get_current_pid()) + "_" +
+                                 std::to_string(seq_val) + ".json");
+            write_file_atomic(req_file, req_payload, 0600);
+
+            std::string url = "http://127.0.0.1:" + std::to_string(cfg_.llama_port) + "/v1/chat/completions";
+            std::string curl_cmd = "curl --fail --silent --show-error --max-time 600 "
+                                   "-H 'Content-Type: application/json' "
+                                   "--data-binary @" + shell_quote(req_file.string()) + " " +
+                                   shell_quote(url) + " 2>&1";
+            raw_resp = capture_cmd(curl_cmd);
+            std::error_code ec;
+            fs::remove(req_file, ec);
+        }
+        touch_activity();
+
+        std::string reasoning_txt;
+        std::string content_txt;
+        json::Value parsed = json::parse(raw_resp);
+        if (const json::Value* choices = parsed.get("choices"); choices && choices->is_array()) {
+            const auto& arr = std::get<json::Array>(choices->v);
+            if (!arr.empty() && arr[0].is_object()) {
+                if (const json::Value* msg = arr[0].get("message"); msg && msg->is_object()) {
+                    reasoning_txt = trim_copy(msg->get_string("reasoning_content", ""));
+                    content_txt   = msg->get_string("content", "");
+                }
+            }
+        }
+        if (content_txt.empty() && reasoning_txt.empty()) {
+            content_txt = parsed.get_string("content", raw_resp);
+        }
+
+        std::string inline_thinking;
+        split_thinking_and_reply(content_txt, inline_thinking, out_reply);
+        out_think = reasoning_txt;
+        if (!inline_thinking.empty()) {
+            if (!out_think.empty()) out_think += "\n\n";
+            out_think += inline_thinking;
+        }
+        if (!out_think.empty()) {
+            std::string dummy_t, cleaned_t;
+            split_thinking_and_reply(out_think, dummy_t, cleaned_t);
+            if (!dummy_t.empty() && !cleaned_t.empty()) out_think = dummy_t + "\n" + cleaned_t;
+            else if (!cleaned_t.empty()) out_think = cleaned_t;
+        }
+        if (out_reply.empty() && !out_think.empty()) {
+            out_reply = out_think;
+        }
+        return !out_reply.empty();
+    };
+
+    std::vector<ChatTurn> agent_turns;
+    std::string final_thinking;
     std::string clean_reply;
-    split_thinking_and_reply(content_txt, inline_thinking, clean_reply);
+    std::string latest_artifact_download;
+    if (!workspace_notice.empty()) {
+        final_thinking = workspace_notice;
+    }
 
-    std::string final_thinking = reasoning_txt;
-    if (!inline_thinking.empty()) {
-        if (!final_thinking.empty()) final_thinking += "\n\n";
-        final_thinking += inline_thinking;
-    }
-    if (!final_thinking.empty()) {
-        std::string dummy_t, cleaned_t;
-        split_thinking_and_reply(final_thinking, dummy_t, cleaned_t);
-        if (!dummy_t.empty() && !cleaned_t.empty()) final_thinking = dummy_t + "\n" + cleaned_t;
-        else if (!cleaned_t.empty()) final_thinking = cleaned_t;
-    }
-    if (clean_reply.empty() && !final_thinking.empty()) {
-        clean_reply = final_thinking;
+    const int max_agent_steps = active_python_mode ? 6 : 1;
+    for (int step = 0; step < max_agent_steps; ++step) {
+        generation_checkpoint();
+        std::string step_think, step_reply;
+        call_llama_once(agent_turns, step_think, step_reply);
+        if (!step_think.empty()) {
+            if (!final_thinking.empty()) final_thinking += "\n\n";
+            final_thinking += step_think;
+        }
+        clean_reply = step_reply;
+
+        if (!active_python_mode || step + 1 >= max_agent_steps) break;
+
+        std::string pip_req = extract_xml_tag_block(step_reply, "pip_install");
+        std::string py_code = extract_xml_tag_block(step_reply, "python_exec");
+        if (pip_req.empty() && py_code.empty()) break;
+
+        std::ostringstream obs;
+        if (!pip_req.empty()) {
+            set_active_badge("Python pip install (" + effective_chat_id + ")");
+            std::string pip_out;
+            bool pok = run_pip_command(cfg_, effective_chat_id, "install " + pip_req, pip_out);
+            obs << "[pip install " << pip_req << "] (" << (pok ? "ok" : "error") << "):\n" << pip_out << "\n";
+            if (!final_thinking.empty()) final_thinking += "\n\n";
+            final_thinking += "[Python venv pip install " + pip_req + "]\n" + pip_out.substr(0, 1200);
+        }
+        if (!py_code.empty()) {
+            set_active_badge("Running Python in venv (" + effective_chat_id + ")");
+            PythonExecResult py_res = execute_python_in_chat_venv(cfg_, effective_chat_id, py_code, 120);
+            obs << "[Python Execution Exit Code: " << py_res.exit_code << "]\n";
+            if (!py_res.stdout_text.empty()) obs << "STDOUT:\n" << py_res.stdout_text << "\n";
+            if (!py_res.stderr_text.empty()) obs << "STDERR:\n" << py_res.stderr_text << "\n";
+            if (!py_res.created_files.empty()) {
+                obs << "Created/Modified Files in Workspace:\n";
+                for (const auto& cf : py_res.created_files) {
+                    obs << "  - " << cf << "\n";
+                    // Publish generated artifacts to media_out_dir for one-click download
+                    std::error_code ec;
+                    fs::path src_f = fs::path(py_res.workspace_dir) / cf;
+                    if (fs::exists(src_f, ec) && fs::is_regular_file(src_f, ec)) {
+                        std::string pub_name = "ws_" + effective_chat_id + "_" + src_f.filename().string();
+                        fs::copy_file(src_f, fs::path(cfg_.media_out_dir) / pub_name,
+                                      fs::copy_options::overwrite_existing, ec);
+                        if (!ec) latest_artifact_download = "/media/" + pub_name + "?download=1";
+                    }
+                }
+            }
+            if (!final_thinking.empty()) final_thinking += "\n\n";
+            final_thinking += "[Python Exec Step " + std::to_string(step + 1) + " (exit " +
+                              std::to_string(py_res.exit_code) + ")]\n" + py_code + "\n---\n" +
+                              (py_res.stdout_text.empty() ? py_res.stderr_text : py_res.stdout_text);
+        }
+
+        set_active_badge(route.model_name);
+        agent_turns.push_back(ChatTurn{"assistant", step_reply});
+        agent_turns.push_back(ChatTurn{"user", obs.str() + "\nContinue with the task or provide the final answer to the user."});
     }
 
     std::string dl_filename = "response_" + std::to_string(std::time(nullptr)) + "_" + std::to_string(seq_val) + ".md";
     fs::path dl_path = fs::path(cfg_.media_out_dir) / dl_filename;
     write_file_atomic(dl_path, clean_reply, 0644);
-    std::string download_url = "/media/" + dl_filename + "?download=1";
+    std::string download_url = latest_artifact_download.empty()
+        ? ("/media/" + dl_filename + "?download=1")
+        : latest_artifact_download;
 
     std::string saved_chat_id = ChatStore::append_exchange(
-        cfg_, chat_id, prompt, attached_name, clean_reply, final_thinking,
+        cfg_, effective_chat_id, prompt, attached_name, clean_reply, final_thinking,
         route.selected_tier, route.model_name, route.reason,
         "", download_url, "text");
 
@@ -1066,8 +1238,7 @@ std::string InferenceCoordinator::handle_image_generation(
 
     ExecutionGuard lk(*this);
     touch_activity();
-    cfg_.sync_seed_configs();
-    cfg_.load_config_file();
+    cfg_.reload_if_changed();
     ensure_engine_binaries_ready_locked();
 
     RouteDecision route;
@@ -1177,10 +1348,33 @@ std::string InferenceCoordinator::handle_image_generation(
         cached_stats_ = mem_after;
     }
 
-    if (rc != 0 && use_high && memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-image.log")) {
-        log_warn("Image quality tier exceeded VRAM; retrying Eco on CUDA.");
-        lk.unlock();
-        return handle_image_generation(prompt, width, height, steps, "eco", uncensored, eff_seed, chat_id, attached_name);
+    if (rc != 0 && memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-image.log")) {
+        if (use_high) {
+            log_warn("Image quality tier exceeded VRAM; retrying Eco on CUDA.");
+            lk.unlock();
+            return handle_image_generation(prompt, width, height, steps, "eco", uncensored, eff_seed, chat_id, attached_name);
+        } else if (cfg_.vram_chunk_offload) {
+            log_warn("Eco image generation exceeded VRAM; retrying with CPU/VAE chunked offload.");
+            std::ostringstream offload_cmd;
+            offload_cmd << shell_quote(sd_bin.string()) << " --diffusion-model " << shell_quote(chosen_unet.string())
+                        << " --vae " << shell_quote(vae.string());
+            if (family == "flux1") offload_cmd << " --t5xxl " << shell_quote(encoder.string()) << " --clip_l " << shell_quote(clip_l.string())
+                                               << " --guidance " << profile_number(profile, "guidance", 3.5);
+            else offload_cmd << " --llm " << shell_quote(encoder.string());
+            if (family == "moss_image") offload_cmd << " --tokenizer " << shell_quote(tokenizer.string())
+                << " --lora-model-dir " << shell_quote(lora.parent_path().string()) << " --lora-apply-mode at_runtime"
+                << " --scheduler discrete --flow-shift " << profile_number(profile, "flow_shift", 5.0);
+            offload_cmd << " -p " << shell_quote(generator_prompt) << " -n " << shell_quote(neg_prompt)
+                        << " --cfg-scale " << cfg_scale << " --sampling-method euler --seed " << eff_seed
+                        << " -W " << safe_w << " -H " << safe_h << " --steps " << safe_steps
+                        << sd_memory_options(cfg_, true) << " -o " << shell_quote(out_file.string())
+                        << " >" << shell_quote(cfg_.logs_dir + "/sd-image.log") << " 2>&1";
+            set_active_badge("Running image generator (VRAM Offload)");
+            rc = run_cmd(offload_cmd.str(), true);
+            set_active_badge("None (Idle - 0 MB VRAM)");
+            purge_dram_and_pagecache(cfg_.models_dir);
+            route.reason += " • VRAM chunked offload fallback.";
+        }
     }
     if (rc != 0 || !fs::exists(out_file)) {
         return make_error_json("Image generation failed (exit " + std::to_string(rc) +
@@ -1211,12 +1405,12 @@ std::string InferenceCoordinator::handle_video_generation(
     bool uncensored,
     int64_t seed,
     const std::string& chat_id,
-    const std::string& attached_name) {
+    const std::string& attached_name,
+    int duration_sec) {
 
     ExecutionGuard lk(*this);
     touch_activity();
-    cfg_.sync_seed_configs();
-    cfg_.load_config_file();
+    cfg_.reload_if_changed();
     ensure_engine_binaries_ready_locked();
 
     RouteDecision route;
@@ -1289,13 +1483,12 @@ std::string InferenceCoordinator::handle_video_generation(
     const int safe_w = ((std::clamp(width, 480, max_w) + alignment - 1) / alignment) * alignment;
     const int safe_h = ((std::clamp(height, 320, max_h) + alignment - 1) / alignment) * alignment;
     const int frame_cap = static_cast<int>(profile.get_int("max_frames", use_high ? 33 : 25));
-    const int safe_frames = ((std::clamp(frames, 17, frame_cap) - 1) / 4) * 4 + 1;
+    const int chunk_frames = ((std::clamp(frame_cap, 17, 33) - 1) / 4) * 4 + 1;
     const int safe_steps = static_cast<int>(profile.get_int("steps", use_high ? 40 : 24));
     const int fps = static_cast<int>(profile.get_int("fps", 16));
     const json::Value* cfg_value = profile.get("cfg_scale");
     const double cfg_scale = cfg_value ? cfg_value->as_double(6.0) : 6.0;
     const std::string stamp = std::to_string(std::time(nullptr)) + "_" + std::to_string(eff_seed % 10000);
-    // Native WebM output avoids relabeling an AVI as an MP4 when conversion fails.
     const std::string filename = "video_" + stamp + ".webm";
     const fs::path out_file = fs::path(cfg_.media_out_dir) / filename;
     std::string neg = negative_prompt.empty()
@@ -1303,21 +1496,145 @@ std::string InferenceCoordinator::handle_video_generation(
     if (!prompt_requests_human_subject(prompt)) neg += ", person, people, human, portrait, face, body";
     if (!uncensored) neg += ", nsfw, nude, nudity, naked, explicit, sexual, erotic, gore";
 
-    set_active_badge("Running video generator (" + route.selected_tier + ")");
-    std::ostringstream cmd;
-    cmd << shell_quote(sd_bin.string()) << " -M vid_gen"
-        << " --diffusion-model " << shell_quote(chosen_wan.string())
-        << " --vae " << shell_quote(wan_vae.string())
-        << " --t5xxl " << shell_quote(chosen_umt5.string())
-        << " -p " << shell_quote(effective_prompt)
-        << " -n " << shell_quote(neg)
-        << " --cfg-scale " << cfg_scale << " --sampling-method euler --flow-shift 3.0"
-        << " --seed " << eff_seed << " -W " << safe_w << " -H " << safe_h
-        << " --video-frames " << safe_frames << " --fps " << fps << " --steps " << safe_steps;
-    cmd << sd_memory_options(cfg_);
-    cmd << " -o " << shell_quote(out_file.string())
-        << " >" << shell_quote(cfg_.logs_dir + "/sd-video.log") << " 2>&1";
-    const int rc = run_cmd(cmd.str(), true);
+    // Calculate total target frames and VRAM-safe chunks (supports 30s~120s+ via temp chunk stitching)
+    const int req_total_frames = (duration_sec > 0)
+        ? (std::clamp(duration_sec, 1, 180) * fps)
+        : std::max(frames, chunk_frames);
+    const int num_chunks = std::clamp((req_total_frames + chunk_frames - 1) / std::max(1, chunk_frames), 1, 90);
+    const int total_frames = (num_chunks == 1)
+        ? (((std::clamp(req_total_frames, 17, chunk_frames) - 1) / 4) * 4 + 1)
+        : (num_chunks * chunk_frames);
+
+    const bool has_ffmpeg = command_exists("ffmpeg");
+    if (num_chunks > 1 && !has_ffmpeg) {
+        return make_error_json("Long chunked video generation (" + std::to_string(duration_sec) +
+                               "s, " + std::to_string(num_chunks) + " chunks) requires ffmpeg in PATH to stitch video chunks.", route);
+    }
+
+    auto run_video_chunk = [&](const fs::path& dest_file, int n_frames, int64_t chunk_seed,
+                               const fs::path& init_frame, bool low_vram) -> int {
+        std::ostringstream cmd;
+        cmd << shell_quote(sd_bin.string()) << " -M vid_gen"
+            << " --diffusion-model " << shell_quote(chosen_wan.string())
+            << " --vae " << shell_quote(wan_vae.string())
+            << " --t5xxl " << shell_quote(chosen_umt5.string())
+            << " -p " << shell_quote(effective_prompt)
+            << " -n " << shell_quote(neg)
+            << " --cfg-scale " << cfg_scale << " --sampling-method euler --flow-shift 3.0"
+            << " --seed " << chunk_seed << " -W " << safe_w << " -H " << safe_h
+            << " --video-frames " << n_frames << " --fps " << fps << " --steps " << safe_steps;
+        if (!init_frame.empty()) {
+            cmd << " -i " << shell_quote(init_frame.string());
+        }
+        cmd << sd_memory_options(cfg_, low_vram);
+        cmd << " -o " << shell_quote(dest_file.string())
+            << " >" << shell_quote(cfg_.logs_dir + "/sd-video.log") << " 2>&1";
+        return run_cmd(cmd.str(), true);
+    };
+
+    int rc = 0;
+    bool used_offload = false;
+    if (num_chunks == 1) {
+        set_active_badge("Running video generator (" + route.selected_tier + ")");
+        rc = run_video_chunk(out_file, total_frames, eff_seed, {}, false);
+        if (rc != 0 && memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-video.log")) {
+            if (use_high) {
+                set_active_badge("None (Idle - 0 MB VRAM)");
+                purge_dram_and_pagecache(cfg_.models_dir);
+                log_warn("Video quality tier exceeded VRAM; retrying Eco on CUDA.");
+                lk.unlock();
+                return handle_video_generation(prompt, negative_prompt, width, height, frames, "eco", uncensored,
+                                               eff_seed, chat_id, attached_name, duration_sec);
+            } else if (cfg_.vram_chunk_offload) {
+                log_warn("Eco video exceeded VRAM; retrying with CPU/VAE chunked offload.");
+                set_active_badge("Running video generator (VRAM Offload)");
+                rc = run_video_chunk(out_file, total_frames, eff_seed, {}, true);
+                used_offload = true;
+            }
+        }
+    } else {
+        // Multi-chunk long video pipeline: generate VRAM-safe ~2s segments into temp dir, purge memory between chunks, stitch with ffmpeg
+        fs::path chunk_dir = fs::path(cfg_.vram_chunks_dir) / ("vid_" + stamp);
+        std::error_code ec;
+        fs::create_directories(chunk_dir, ec);
+        struct ChunkDirCleanup {
+            fs::path dir;
+            ~ChunkDirCleanup() {
+                std::error_code cec;
+                fs::remove_all(dir, cec);
+            }
+        } chunk_cleanup{chunk_dir};
+
+        std::vector<fs::path> chunk_files;
+        chunk_files.reserve(static_cast<std::size_t>(num_chunks));
+        fs::path prev_last_frame;
+        bool i2v_supported = true;
+
+        for (int ci = 0; ci < num_chunks; ++ci) {
+            generation_checkpoint();
+            set_active_badge("Video chunk " + std::to_string(ci + 1) + "/" + std::to_string(num_chunks) +
+                             " (" + route.selected_tier + ")");
+            fs::path cfile = chunk_dir / ("chunk_" + std::to_string(ci) + ".webm");
+            int64_t cseed = eff_seed + static_cast<int64_t>(ci);
+
+            // Try I2V continuation from previous chunk's last frame if available, falling back to T2V if model is T2V-only
+            fs::path use_init = (ci > 0 && i2v_supported && !prev_last_frame.empty() && fs::exists(prev_last_frame, ec))
+                ? prev_last_frame : fs::path{};
+            rc = run_video_chunk(cfile, chunk_frames, cseed, use_init, used_offload);
+            if (rc != 0 && !use_init.empty()) {
+                i2v_supported = false;
+                rc = run_video_chunk(cfile, chunk_frames, cseed, {}, used_offload);
+            }
+            if (rc != 0 && cfg_.vram_chunk_offload && !used_offload &&
+                memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-video.log")) {
+                log_warn("Video chunk " + std::to_string(ci + 1) + " exceeded VRAM; switching to VRAM offload mode.");
+                used_offload = true;
+                rc = run_video_chunk(cfile, chunk_frames, cseed, {}, true);
+            }
+            purge_dram_and_pagecache(cfg_.models_dir);
+            trim_process_memory();
+
+            if (rc != 0 || !fs::exists(cfile, ec) || fs::file_size(cfile, ec) == 0) {
+                break;
+            }
+            chunk_files.push_back(cfile);
+
+            // Extract last frame for next chunk continuity
+            if (ci + 1 < num_chunks && i2v_supported) {
+                fs::path frame_png = chunk_dir / ("last_" + std::to_string(ci) + ".png");
+                std::string ff_frame = "ffmpeg -y -sseof -0.1 -i " + shell_quote(cfile.string()) +
+                                       " -update 1 -frames:v 1 " + shell_quote(frame_png.string()) + null_all_redirect();
+                if (run_cmd(ff_frame, true) == 0 && fs::exists(frame_png, ec)) {
+                    prev_last_frame = frame_png;
+                } else {
+                    prev_last_frame.clear();
+                }
+            }
+        }
+
+        if (rc == 0 && static_cast<int>(chunk_files.size()) == num_chunks) {
+            set_active_badge("Stitching " + std::to_string(num_chunks) + " video chunks...");
+            fs::path list_file = chunk_dir / "concat.txt";
+            std::ostringstream lst;
+            for (const auto& cf : chunk_files) {
+                std::string pstr = cf.generic_string();
+                lst << "file '" << pstr << "'\n";
+            }
+            write_file_atomic(list_file, lst.str(), 0644);
+            std::string ff_concat = "ffmpeg -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
+                                    " -c copy " + shell_quote(out_file.string()) + null_all_redirect();
+            rc = run_cmd(ff_concat, true);
+            if (rc != 0 || !fs::exists(out_file, ec) || fs::file_size(out_file, ec) == 0) {
+                std::string ff_reenc = "ffmpeg -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
+                                       " -c:v libvpx -b:v 2500k -an " + shell_quote(out_file.string()) + null_all_redirect();
+                rc = run_cmd(ff_reenc, true);
+            }
+        }
+        route.reason += " • Chunked long-video pipeline (" + std::to_string(num_chunks) + " chunks, ~" +
+                        std::to_string(total_frames / std::max(1, fps)) + "s, VRAM-safe temp files).";
+    }
+
+    if (used_offload) route.reason += " • VRAM offload active.";
     set_active_badge("None (Idle - 0 MB VRAM)");
     purge_dram_and_pagecache(cfg_.models_dir);
 
@@ -1327,12 +1644,6 @@ std::string InferenceCoordinator::handle_video_generation(
         cached_stats_ = mem_after;
     }
 
-    if (rc != 0 && use_high && memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-video.log")) {
-        log_warn("Video quality tier exceeded VRAM; retrying Eco on CUDA.");
-        lk.unlock();
-        return handle_video_generation(prompt, negative_prompt, width, height, frames, "eco", uncensored,
-                                       eff_seed, chat_id, attached_name);
-    }
     if (rc != 0 || !fs::exists(out_file)) {
         return make_error_json("Video generation failed (exit " + std::to_string(rc) +
                                "). Inspect " + cfg_.logs_dir + "/sd-video.log", route);
@@ -1340,9 +1651,11 @@ std::string InferenceCoordinator::handle_video_generation(
 
     std::string media_url = "/media/" + filename;
     std::string download_url = media_url + "?download=1";
+    const int actual_sec = std::max(1, total_frames / std::max(1, fps));
     std::string md = "Generated Video: " + filename + " (" + std::to_string(safe_w) + "x" +
-                     std::to_string(safe_h) + ", " + std::to_string(safe_frames) + " frames, seed " +
-                     std::to_string(eff_seed) + ")";
+                     std::to_string(safe_h) + ", ~" + std::to_string(actual_sec) + "s / " +
+                     std::to_string(total_frames) + " frames, " + std::to_string(num_chunks) +
+                     " chunk" + (num_chunks > 1 ? "s" : "") + ", seed " + std::to_string(eff_seed) + ")";
     if (was_translated) {
         md += "\n[Auto-Translated English Prompt]: " + effective_prompt;
     }
@@ -1364,8 +1677,7 @@ std::string InferenceCoordinator::handle_music_generation(
 
     ExecutionGuard lk(*this);
     touch_activity();
-    cfg_.sync_seed_configs();
-    cfg_.load_config_file();
+    cfg_.reload_if_changed();
     ensure_engine_binaries_ready_locked();
 
     stop_llama_server_locked();
@@ -1704,7 +2016,9 @@ void InferenceCoordinator::stop_llama_server_locked() {
 bool InferenceCoordinator::ensure_llama_server_locked(
     const std::string& model_path,
     const std::string& mmproj_path,
-    const std::string& model_name) {
+    const std::string& model_name,
+    bool low_vram_offload,
+    int ngl_override) {
 
     generation_checkpoint();
     if (llama_pid_ > 0 && active_llm_path_ == model_path && active_mmproj_path_ == mmproj_path) {
@@ -1726,11 +2040,19 @@ bool InferenceCoordinator::ensure_llama_server_locked(
     std::ostringstream cmd_line;
     cmd_line << shell_quote(bin.string())
              << " --host 127.0.0.1 --port " << port_str
-             << " -m " << shell_quote(model_path)
-             << " -c 8192 --parallel 1 -b 128 -ub 64 -fa on --fit off --gpu-layers all --device CUDA0"
-             << " --cache-type-k q8_0 --cache-type-v q8_0 --ctx-checkpoints 0 --load-mode mmap --jinja";
+             << " -m " << shell_quote(model_path);
+    if (low_vram_offload) {
+        std::string ngl_str = (ngl_override >= 0) ? std::to_string(ngl_override) : "16";
+        cmd_line << " -c 4096 --parallel 1 -b 64 -ub 32 -fa on --fit on --gpu-layers " << ngl_str
+                 << " --device CUDA0 --cache-type-k q8_0 --cache-type-v q8_0 --ctx-checkpoints 0 --load-mode mmap --jinja"
+                 << " --slot-save-path " << shell_quote(cfg_.vram_chunks_dir);
+    } else {
+        cmd_line << " -c 8192 --parallel 1 -b 128 -ub 64 -fa on --fit off --gpu-layers all --device CUDA0"
+                 << " --cache-type-k q8_0 --cache-type-v q8_0 --ctx-checkpoints 0 --load-mode mmap --jinja";
+    }
     if (!mmproj_path.empty()) {
-        cmd_line << " --mmproj " << shell_quote(mmproj_path) << " --mmproj-offload";
+        cmd_line << " --mmproj " << shell_quote(mmproj_path);
+        if (!low_vram_offload) cmd_line << " --mmproj-offload";
     }
 
     SECURITY_ATTRIBUTES sa{};
@@ -1807,12 +2129,12 @@ bool InferenceCoordinator::ensure_llama_server_locked(
             "--host", "127.0.0.1",
             "--port", port_str,
             "-m", model_path,
-            "-c", "8192",
+            "-c", low_vram_offload ? "4096" : "8192",
             "--parallel", "1",
-            "-b", "128",
-            "-ub", "64",
-            "--fit", "off",
-            "--gpu-layers", "all",
+            "-b", low_vram_offload ? "64" : "128",
+            "-ub", low_vram_offload ? "32" : "64",
+            "--fit", low_vram_offload ? "on" : "off",
+            "--gpu-layers", low_vram_offload ? (ngl_override >= 0 ? std::to_string(ngl_override) : "16") : "all",
             "--device", "CUDA0",
             "-fa", "on",
             "--cache-type-k", "q8_0",
@@ -1821,10 +2143,14 @@ bool InferenceCoordinator::ensure_llama_server_locked(
             "--load-mode", "mmap",
             "--jinja"
         };
+        if (low_vram_offload && !cfg_.vram_chunks_dir.empty()) {
+            args.push_back("--slot-save-path");
+            args.push_back(cfg_.vram_chunks_dir);
+        }
         if (!mmproj_path.empty()) {
             args.push_back("--mmproj");
             args.push_back(mmproj_path);
-            args.push_back("--mmproj-offload");
+            if (!low_vram_offload) args.push_back("--mmproj-offload");
         }
         std::vector<char*> argv;
         for (auto& a : args) argv.push_back(a.data());

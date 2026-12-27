@@ -257,7 +257,8 @@ public:
 
         if (rel.rfind("/media/", 0) == 0) {
             std::string fname = fs::path(rel.substr(7)).filename().string();
-            fs::path fpath = fs::path(state_->cfg.media_out_dir) / fname;
+            const std::string out_dir = state_->dispatcher ? state_->dispatcher->current_media_out_dir() : state_->cfg.media_out_dir;
+            fs::path fpath = fs::path(out_dir) / fname;
             std::error_code ec;
             if (!fname.empty() && fs::exists(fpath, ec) && fs::is_regular_file(fpath, ec)) {
                 IStream* stream = nullptr;

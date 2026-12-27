@@ -1,6 +1,6 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.8.0 - In-Process Local IPC API Dispatcher
-// (Zero HTTP server, zero login overhead, built-in model manager & downloader)
+// LAIS (Local AI Studio) v3.9.0 - In-Process Local IPC API Dispatcher
+// (Zero HTTP server, built-in model/HF manager, Python venvs, Settings & Cache)
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -24,10 +24,12 @@ public:
 
     BridgeResponse dispatch(std::string_view method, std::string_view raw_path, std::string_view body);
     std::string dispatch_envelope_json(std::string_view envelope_json);
+    std::string current_media_out_dir() const;
 
     static std::string mime_for_filename(std::string_view fname);
 
 private:
+    mutable std::mutex cfg_mu_;
     Config cfg_;
     InferenceCoordinator& coord_;
 
@@ -60,6 +62,7 @@ private:
     void prune_generations_locked();
     std::string build_models_catalog_json();
     BridgeResponse start_model_download(const std::string& selector, const std::vector<std::string>& keys = {});
+    BridgeResponse start_direct_hf_download(const std::string& url, const std::string& filename, const std::string& subdir, double approx_gb, const std::string& token);
     BridgeResponse cancel_model_download();
 };
 

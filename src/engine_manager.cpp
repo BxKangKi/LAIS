@@ -517,7 +517,11 @@ bool build_cpp_ai_engines(const Config& cfg, bool force_update) {
             nvcc_prepend += " -I" + compat_inc.string();
         }
         set_env_var("NVCC_PREPEND_FLAGS", nvcc_prepend.c_str());
-        set_env_var("NVCC_APPEND_FLAGS", "-w -Xcompiler -w,-Wno-unused-parameter,-Wno-unused-variable,-Wno-sign-compare,-Wno-deprecated-declarations");
+#ifdef _WIN32
+        set_env_var("NVCC_APPEND_FLAGS", "-diag-suppress=221 -diag-suppress=177 -diag-suppress=550");
+#else
+        set_env_var("NVCC_APPEND_FLAGS", "-w -diag-suppress=221 -Xcompiler -w,-Wno-unused-parameter,-Wno-unused-variable,-Wno-sign-compare,-Wno-deprecated-declarations");
+#endif
         std::string gpu_arch = detect_gpu_cuda_arch();
         cuda_flags = " -DCMAKE_CUDA_COMPILER=" + shell_quote(nvcc) +
                      " -DCMAKE_CUDA_ARCHITECTURES=" + shell_quote(gpu_arch) +
@@ -611,9 +615,14 @@ bool build_cpp_ai_engines(const Config& cfg, bool force_update) {
         sanitize_thirdparty_cmake_warnings(sd_dir);
         clean_stale_cmake_cache(sd_dir / "build");
         std::string sd_cuda_opt = has_cuda ? "-DSD_CUDA=ON" : "-DSD_CUDA=OFF";
+#ifdef _WIN32
+        const std::string sd_cxx_flags = " -DCMAKE_CXX_FLAGS=\"/DWIN32 /D_WINDOWS /EHs /EHc- /wd4267 /wd4244\"";
+#else
+        const std::string sd_cxx_flags = " -DCMAKE_CXX_FLAGS=\"-Wno-narrowing -Wno-sign-compare -Wno-conversion\"";
+#endif
         std::string bcmd = "cmake -S " + shell_quote(sd_dir.string()) +
                            " -B " + shell_quote((sd_dir / "build").string()) +
-                           " -G Ninja -DCMAKE_BUILD_TYPE=Release " + sd_cuda_opt +
+                           " -G Ninja -DCMAKE_BUILD_TYPE=Release" + sd_cxx_flags + " " + sd_cuda_opt +
                            cuda_flags +
                            " && cmake --build " + shell_quote((sd_dir / "build").string()) +
                            " --config Release -j" + jobs_str;
@@ -626,7 +635,7 @@ bool build_cpp_ai_engines(const Config& cfg, bool force_update) {
             }
             std::string fallback_cmd = "cmake -S " + shell_quote(sd_dir.string()) +
                                        " -B " + shell_quote((sd_dir / "build").string()) +
-                                       " -G Ninja -DCMAKE_BUILD_TYPE=Release " + upstream_ggml_opt +
+                                       " -G Ninja -DCMAKE_BUILD_TYPE=Release" + sd_cxx_flags + " " + upstream_ggml_opt +
                                        cuda_flags +
                                        " && cmake --build " + shell_quote((sd_dir / "build").string()) +
                                        " --config Release -j" + jobs_str;
