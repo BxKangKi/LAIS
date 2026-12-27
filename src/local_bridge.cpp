@@ -512,6 +512,8 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             std::lock_guard<std::mutex> lk(cfg_mu_);
             c = cfg_;
         }
+        std::string py_err;
+        std::string resolved_py = resolve_base_python(c, false, py_err);
         std::ostringstream o;
         o << "{"
           << "\"ok\":true,"
@@ -524,6 +526,7 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
           << "\"venvs_dir\":\"" << json::escape(c.venvs_dir) << "\","
           << "\"workspaces_dir\":\"" << json::escape(c.workspaces_dir) << "\","
           << "\"python_executable\":\"" << json::escape(c.python_executable) << "\","
+          << "\"resolved_python_executable\":\"" << json::escape(resolved_py) << "\","
           << "\"custom_models_dir\":\"" << json::escape(c.custom_models_dir) << "\","
           << "\"custom_chats_dir\":\"" << json::escape(c.custom_chats_dir) << "\","
           << "\"custom_media_out_dir\":\"" << json::escape(c.custom_media_out_dir) << "\","

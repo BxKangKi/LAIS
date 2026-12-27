@@ -96,6 +96,7 @@ input[type="text"], input[type="password"], select, textarea {
   transition: border-color 0.15s;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+input.path-input::placeholder { font-style: italic; color: var(--text-faint); opacity: 0.85; }
 
 /* Layout */
 .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
@@ -266,11 +267,11 @@ details.think-box[open] summary::before { transform: rotate(90deg); }
   max-width: 860px; margin: 0 auto;
   background: var(--panel); border: 1px solid var(--border-strong);
   border-radius: 14px; padding: 10px 12px;
-  display: flex; flex-direction: column; gap: 8px;
+  display: flex;)LAIS_HTML",
+            R"LAIS_HTML( flex-direction: column; gap: 8px;
 }
 .composer-controls {
-  display: flex; flex-wrap: wrap; ali)LAIS_HTML",
-            R"LAIS_HTML(gn-items: center; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   font-size: 12px; color: var(--text-sec);
 }
 .ctrl-group { display: inline-flex; align-items: center; gap: 5px; }
@@ -522,12 +523,12 @@ details.think-box[open] summary::before { transform: rotate(90deg); }
           <label data-i18n="language.label">인터페이스 언어</label>
           <select id="languageSelect" class="ui-language-select">
             <option value="ko-kr">한국어 (Korean)</option>
-            <option value="en-us">English (US)</option>
+            <option value="en-u)LAIS_HTML",
+            R"LAIS_HTML(s">English (US)</option>
           </select>
         </div>
         <div class="field-row">
-   )LAIS_HTML",
-            R"LAIS_HTML(       <label data-i18n="settings.theme">화면 테마</label>
+          <label data-i18n="settings.theme">화면 테마</label>
           <div class="inline-row">
             <button id="themeDarkBtn" data-i18n="theme.dark_mode">🌙 다크 모드</button>
             <button id="themeLightBtn" data-i18n="theme.light_mode">☀️ 라이트 모드</button>
@@ -561,27 +562,27 @@ details.think-box[open] summary::before { transform: rotate(90deg); }
         <div class="field-hint" data-i18n="settings.paths_desc">비워 두면 기본 LAIS 폴더 내부 경로를 사용합니다.</div>
         <div class="field-row">
           <label data-i18n="settings.path_models">모델 저장 폴더</label>
-          <input type="text" id="pathModelsInput">
+          <input type="text" id="pathModelsInput" class="path-input">
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_chats">대화 내용 저장 폴더</label>
-          <input type="text" id="pathChatsInput">
+          <input type="text" id="pathChatsInput" class="path-input">
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_outputs">생성 결과물 폴더</label>
-          <input type="text" id="pathOutputsInput">
+          <input type="text" id="pathOutputsInput" class="path-input">
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_cache">캐시 데이터 폴더</label>
-          <input type="text" id="pathCacheInput">
+          <input type="text" id="pathCacheInput" class="path-input">
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_venvs">Python 가상환경 폴더</label>
-          <input type="text" id="pathVenvsInput">
+          <input type="text" id="pathVenvsInput" class="path-input">
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_workspaces">채팅 작업공간 폴더</label>
-          <input type="text" id="pathWorkspacesInput">
+          <input type="text" id="pathWorkspacesInput" class="path-input">
         </div>
         <div class="inline-row">
           <button class="primary" id="savePathsBtn" data-i18n="settings.save_paths">경로 설정 저장</button>
@@ -605,7 +606,7 @@ details.think-box[open] summary::before { transform: rotate(90deg); }
         <div class="field-row">
           <label data-i18n="settings.python_path">Python 실행 파일 경로 (사용자 지정)</label>
           <div class="inline-row">
-            <input type="text" id="pythonPathInput" data-i18n-placeholder="settings.python_path_placeholder">
+            <input type="text" id="pythonPathInput" class="path-input" data-i18n-placeholder="settings.python_path_placeholder">
             <button class="primary" id="savePythonPathBtn" data-i18n="settings.save_general">저장</button>
           </div>
         </div>
@@ -750,14 +751,14 @@ details.think-box[open] summary::before { transform: rotate(90deg); }
         else window.webkit.messageHandlers.lais.postMessage(payload);
       });
     }
-    return origFetch ? origFetch(input, init) : Promise.reject(new Error('Unsupported fetch'));
+    return origFetch ? origFetch(input, init) : Promi)LAIS_HTML",
+            R"LAIS_HTML(se.reject(new Error('Unsupported fetch'));
   };
 })();
 
 const FALLBACK_EN = {
   "app.title":"LAIS · Local AI Studio","status.idle":"Idle","status.routing":"Working","status.error":"Error",
-  "welcome.title":"LAIS · Local AI Works)LAIS_HTML",
-            R"LAIS_HTML(pace","welcome.models":"Supports standard/uncensored pipelines and direct Hugging Face downloads.",
+  "welcome.title":"LAIS · Local AI Workspace","welcome.models":"Supports standard/uncensored pipelines and direct Hugging Face downloads.",
   "welcome.language":"Language, theme, custom paths, Python venvs, and cache live in ⚙️ Settings.",
   "welcome.tools":"Drop a ZIP/TAR project archive to auto-extract and run Python inside an isolated LAIS venv.",
   "chats.empty":"No saved conversations yet.","thinking.show":"Reasoning & execution trace",
@@ -771,6 +772,7 @@ let currentChatId = '';
 let currentMessages = [];
 let attachedFile = null; // { name, isImage, isBinary, data }
 let isBusy = false;
+let currentRequestId = '';
 let currentSettings = {};
 let dlPollTimer = null;
 
@@ -787,6 +789,11 @@ function showToast(msg) {
 }
 function escHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtMb(mb) {
+  const n = Number(mb || 0);
+  if (n >= 1024) return (n / 1024).toFixed(2) + ' GB';
+  return n.toFixed(1) + ' MB';
 }
 function fmtBytes(b) {
   const n = Number(b || 0);
@@ -812,6 +819,9 @@ async function loadLanguage(lang) {
     });
   }
   document.getElementById('languageSelect').value = currentLang;
+  if (currentSettings && currentSettings.resolved_python_executable) {
+    document.getElementById('pythonPathInput').placeholder = currentSettings.resolved_python_executable;
+  }
   updateModeIndicator();
   if (!currentMessages.length) renderMessages();
 }
@@ -999,7 +1009,8 @@ async function refreshChats() {
       del.title = tUi('chats.delete');
       del.onclick = async (ev) => {
         ev.stopPropagation();
-        await fetch('/api/chats/' + encodeURIComponent(c.id), { method: 'DELETE' });
+        await fetch('/api/chats/' + encodeU)LAIS_HTML",
+            R"LAIS_HTML(RIComponent(c.id), { method: 'DELETE' });
         if (currentChatId === c.id) { currentChatId = ''; currentMessages = []; renderMessages(); }
         refreshChats();
       };
@@ -1018,8 +1029,7 @@ async function openChat(id) {
     if (!r.ok) return;
     const data = await r.json();
     currentChatId = data.id || id;
-    currentMessages = dat)LAIS_HTML",
-            R"LAIS_HTML(a.messages || [];
+    currentMessages = data.messages || [];
     renderMessages();
     refreshChats();
   } catch {}
@@ -1027,10 +1037,10 @@ async function openChat(id) {
 
 async function branchChat(idx, editBefore) {
   if (!currentChatId) return;
-  const r = await fetch('/api/chats/' + encodeURIComponent(currentChatId) + '/branch', {
+  const r = await fetch('/api/chats/branch', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ message_index: editBefore ? Math.max(-1, idx - 1) : idx })
+    body: JSON.stringify({ chat_id: currentChatId, message_index: editBefore ? Math.max(-1, idx - 1) : idx })
   });
   if (!r.ok) return;
   const data = await r.json();
@@ -1118,7 +1128,9 @@ async function sendPrompt() {
 
   try {
     let url = '/api/chat';
+    currentRequestId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
     let payload = {
+      request_id: currentRequestId,
       prompt, task, tier, uncensored, reasoning,
       python_exec: pythonExec,
       web_search: webSearch,
@@ -1132,14 +1144,14 @@ async function sendPrompt() {
     }
     if (task === 'image') {
       url = '/api/generate-image';
-      payload = { prompt, tier, uncensored, chat_id: currentChatId };
+      payload = { request_id: currentRequestId, prompt, tier, uncensored, chat_id: currentChatId };
     } else if (task === 'video') {
       url = '/api/generate-video';
-      payload = { prompt, tier, uncensored, duration_sec: durationSec, chat_id: currentChatId };
+      payload = { request_id: currentRequestId, prompt, tier, uncensored, duration_sec: durationSec, chat_id: currentChatId };
       if (att && att.isImage) payload.image_base64 = att.data;
     } else if (task === 'music') {
       url = '/api/generate-music';
-      payload = { prompt, tier, uncensored, chat_id: currentChatId };
+      payload = { request_id: currentRequestId, prompt, tier, uncensored, chat_id: currentChatId };
     }
 
     const r = await fetch(url, {
@@ -1179,7 +1191,7 @@ async function sendPrompt() {
 async function pollStatus() {
   if (document.hidden) return;
   try {
-    const r = await fetch('/api/status');
+    const r = await fetch('/api/system-stats');
     if (!r.ok) return;
     const d = await r.json();
     const vramUsed = Number(d.vram_used_mb || 0), vramTot = Number(d.vram_total_mb || 0);
@@ -1206,19 +1218,21 @@ async function loadSettings() {
     currentSettings = s;
     document.getElementById('vramOffloadToggle').checked = s.vram_chunk_offload !== false;
     document.getElementById('hfTokenInput').value = s.hf_token || '';
-    document.getElementById('pythonPathInput').value = s.python_executable || '';
+    const pyInput = document.getElementById('pythonPathInput');
+    pyInput.value = s.python_executable || '';
+    if (s.resolved_python_executable) pyInput.placeholder = s.resolved_python_executable;
     document.getElementById('pathModelsInput').value = s.custom_models_dir || '';
-    document.getElementById('pathModelsInput').placeholder = s.resolved_models_dir || '';
+    document.getElementById('pathModelsInput').placeholder = s.models_dir || '';
     document.getElementById('pathChatsInput').value = s.custom_chats_dir || '';
-    document.getElementById('pathChatsInput').placeholder = s.resolved_chats_dir || '';
+    document.getElementById('pathChatsInput').placeholder = s.chats_dir || '';
     document.getElementById('pathOutputsInput').value = s.custom_media_out_dir || '';
-    document.getElementById('pathOutputsInput').placeholder = s.resolved_media_out_dir || '';
+    document.getElementById('pathOutputsInput').placeholder = s.media_out_dir || '';
     document.getElementById('pathCacheInput').value = s.custom_cache_dir || '';
-    document.getElementById('pathCacheInput').placeholder = s.resolved_cache_dir || '';
+    document.getElementById('pathCacheInput').placeholder = s.cache_dir || '';
     document.getElementById('pathVenvsInput').value = s.custom_venvs_dir || '';
-    document.getElementById('pathVenvsInput').placeholder = s.resolved_venvs_dir || '';
+    document.getElementById('pathVenvsInput').placeholder = s.venvs_dir || '';
     document.getElementById('pathWorkspacesInput').value = s.custom_workspaces_dir || '';
-    document.getElementById('pathWorkspacesInput').placeholder = s.resolved_workspaces_dir || '';
+    document.getElementById('pathWorkspacesInput').placeholder = s.workspaces_dir || '';
   } catch {}
 }
 
@@ -1240,10 +1254,14 @@ async function loadPythonStatus() {
     const r = await fetch('/api/python/status');
     if (!r.ok) return;
     const d = await r.json();
+    const ok = !!d.available;
+    const exe = d.executable_path || '';
     const badge = document.getElementById('pyStatusBadge');
-    badge.textContent = d.ready ? (d.version || 'OK') : 'Not found';
-    badge.className = 'badge ' + (d.ready ? 'ok' : 'warn');
-    document.getElementById('pyStatusPath').textContent = (d.active_python || '-') + (d.portable_installed ? ' (LAIS Portable)' : '');
+    badge.textContent = ok ? (d.version || 'OK') : 'Not found';
+    badge.className = 'badge ' + (ok ? 'ok' : 'warn');
+    const tag = d.is_portable ? ' (LAIS Portable)' : (d.is_custom ? ' (Custom)' : '');
+    document.getElementById('pyStatusPath').textContent = (exe || '-') + tag;
+    if (exe) document.getElementById('pythonPathInput').placeholder = exe;
     const list = document.getElementById('venvList');
     list.innerHTML = '';
     const venvs = d.venvs || [];
@@ -1255,12 +1273,13 @@ async function loadPythonStatus() {
     venvs.forEach(v => {
       const row = document.createElement('div');
       row.className = 'list-item';
-      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(v.chat_id)}</div><div class="list-item-sub">${fmtBytes(v.size_bytes)} · ${escHtml(v.path)}</div></div>`;
+      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(v.chat_id)}</div><div class="list-item-sub">${fmtMb(v.size_mb)}</div></div>`;
       const btn = document.createElement('button');
-      btn.className = 'danger';
+      btn.c)LAIS_HTML",
+            R"LAIS_HTML(lassName = 'danger';
       btn.textContent = tUi('models.delete');
       btn.onclick = async () => {
-        await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ mode: 'single', chat_id: v.chat_id }) });
+        await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ chat_id: v.chat_id, include_workspaces: true }) });
         loadPythonStatus();
       };
       row.appendChild(btn);
@@ -1278,18 +1297,17 @@ async function loadCacheStatus() {
     const box = document.getElementById('cacheBreakdown');
     box.innerHTML = '';
     const entries = [
-      ['Temp / Part', d.tmp_bytes],
-      ['Hugging Face', d.hf_bytes],
-      ['pip', d.pip_bytes],
-      ['VRAM Chunks', d.vram_chunks_bytes],
-      ['Logs', d.logs_bytes],
-      ['Total', d.total_bytes]
+      ['Temp / Part', d.tmp_mb],
+      ['Hugging Face', d.hf_mb],
+      ['pip', d.pip_mb],
+      ['VRAM Chunks', d.vram_chunks_mb],
+      ['Logs', d.logs_mb],
+      ['Total', d.total_mb]
     ];
     entries.forEach(([k, v]) => {
       const row = document.createElement('div');
-      row.class)LAIS_HTML",
-            R"LAIS_HTML(Name = 'list-item';
-      row.innerHTML = `<span>${escHtml(k)}</span><strong>${fmtBytes(v)}</strong>`;
+      row.className = 'list-item';
+      row.innerHTML = `<span>${escHtml(k)}</span><strong>${fmtMb(v)}</strong>`;
       box.appendChild(row);
     });
   } catch {}
@@ -1302,9 +1320,10 @@ async function loadCatalog() {
     if (!r.ok) return;
     const d = await r.json();
     const models = d.models || [];
-    const installed = models.filter(m => m.installed).length;
-    const diskGb = (models.reduce((a, m) => a + (m.installed ? Number(m.disk_bytes || 0) : 0), 0) / 1e9).toFixed(2);
-    document.getElementById('modelsSummary').textContent = tUi('models.summary', { installed, total: models.length, disk: diskGb });
+    const installed = Number(d.installed_count ?? models.filter(m => m.installed).length);
+    const total = Number(d.total_count ?? models.length);
+    const diskGb = Number(d.disk_used_gb || 0).toFixed(2);
+    document.getElementById('modelsSummary').textContent = tUi('models.summary', { installed, total, disk: diskGb });
     const list = document.getElementById('catalogList');
     list.innerHTML = '';
     const frag = document.createDocumentFragment();
@@ -1313,8 +1332,8 @@ async function loadCatalog() {
       row.className = 'list-item';
       const safety = m.safety === 'uncensored' ? tUi('models.safety_uncensored') : m.safety === 'standard' ? tUi('models.safety_standard') : tUi('models.safety_universal');
       row.innerHTML = `<div class="list-item-info">
-        <div class="list-item-title">${escHtml(m.name || m.id)} <span class="badge ${m.installed ? 'ok' : ''}">${escHtml(m.installed ? tUi('models.installed') : tUi('models.not_installed'))}</span> <span class="badge">${escHtml(safety)}</span></div>
-        <div class="list-item-sub">${escHtml(m.category || '')} · ~${Number(m.size_gb || 0).toFixed(1)} GB · ${escHtml(m.filename || '')}</div>
+        <div class="list-item-title">${escHtml(m.key || m.filename)} <span class="badge ${m.installed ? 'ok' : ''}">${escHtml(m.installed ? tUi('models.installed') : tUi('models.not_installed'))}</span> <span class="badge">${escHtml(safety)}</span></div>
+        <div class="list-item-sub">${escHtml(m.category || '')} · ~${Number(m.approx_gb || 0).toFixed(1)} GB · ${escHtml(m.filename || '')}</div>
       </div>`;
       const act = document.createElement('div');
       act.className = 'inline-row';
@@ -1323,8 +1342,8 @@ async function loadCatalog() {
         del.className = 'danger';
         del.textContent = tUi('models.delete');
         del.onclick = async () => {
-          if (!confirm(tUi('models.confirm_delete', { name: m.name || m.id }))) return;
-          await fetch('/api/models/' + encodeURIComponent(m.id), { method: 'DELETE' });
+          if (!confirm(tUi('models.confirm_delete', { name: m.key || m.filename }))) return;
+          await fetch('/api/models/uninstall', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ selector: m.key }) });
           loadCatalog();
         };
         act.appendChild(del);
@@ -1333,7 +1352,7 @@ async function loadCatalog() {
         dl.className = 'primary';
         dl.textContent = tUi('models.download');
         dl.onclick = async () => {
-          await fetch('/api/models/download', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: m.id }) });
+          await fetch('/api/models/install', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ selector: m.key }) });
           startDlPolling();
         };
         act.appendChild(dl);
@@ -1342,7 +1361,7 @@ async function loadCatalog() {
       frag.appendChild(row);
     });
     list.appendChild(frag);
-    if (d.download && d.download.active) startDlPolling();
+    if (d.active_download && d.active_download.running) startDlPolling();
   } catch {}
 }
 
@@ -1350,15 +1369,16 @@ function startDlPolling() {
   clearInterval(dlPollTimer);
   const poll = async () => {
     try {
-      const r = await fetch('/api/models/progress');
+      const r = await fetch('/api/models');
       if (!r.ok) return;
-      const p = await r.json();
+      const d = await r.json();
+      const p = d.active_download || {};
       const box = document.getElementById('dlProgressBox');
-      if (p.active) {
+      if (p.running) {
         box.classList.remove('hidden');
-        const pct = p.total_bytes > 0 ? Math.min(100, Math.round(p.downloaded_bytes * 100 / p.total_bytes)) : 0;
+        const pct = Number(p.progress_pct || 0);
         document.getElementById('dlProgressFill').style.width = pct + '%';
-        document.getElementById('dlProgressText').textContent = `${p.model_name || p.model_id || ''} · ${pct}% (${fmtBytes(p.downloaded_bytes)} / ${fmtBytes(p.total_bytes)})`;
+        document.getElementById('dlProgressText').textContent = `${p.current_filename || p.current_key || ''} · ${pct}% (${fmtMb(p.downloaded_mb)} / ${fmtMb(p.expected_mb)})`;
       } else {
         box.classList.add('hidden');
         clearInterval(dlPollTimer);
@@ -1383,7 +1403,7 @@ async function searchHf() {
   try {
     const r = await fetch('/api/hf/search?q=' + encodeURIComponent(q));
     const d = await r.json();
-    const items = d.models || [];
+    const items = d.results || d.models || [];
     list.innerHTML = '';
     if (!items.length) {
       list.innerHTML = `<div class="field-hint">${escHtml(d.error || tUi('models.hf_empty'))}</div>`;
@@ -1425,7 +1445,7 @@ async function openHfRepoFiles(repo) {
     files.forEach(f => {
       const row = document.createElement('div');
       row.className = 'list-item';
-      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(f.path)}</div><div class="list-item-sub">${fmtBytes(f.size)}</div></div>`;
+      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(f.path)}</div><div class="list-item-sub">${Number(f.size_gb || 0).toFixed(2)} GB</div></div>`;
       const btn = document.createElement('button');
       btn.className = 'primary';
       btn.textContent = tUi('models.download');
@@ -1434,7 +1454,7 @@ async function openHfRepoFiles(repo) {
         const dr = await fetch('/api/hf/download', {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ repo, file: f.path, subdir })
+          body: JSON.stringify({ repo, file: f.path, subdir, url: f.url || '', approx_gb: Number(f.size_gb || 0) })
         });
         const dd = await dr.json();
         showToast(dd.ok ? tUi('models.hf_downloading') : (dd.error || 'Error'));
@@ -1452,7 +1472,7 @@ async function openHfRepoFiles(repo) {
 // Event bindings
 document.getElementById('sendBtn').onclick = sendPrompt;
 document.getElementById('stopBtn').onclick = async () => {
-  await fetch('/api/stop', { method: 'POST' });
+  await fetch('/api/generation/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ request_id: currentRequestId }) });
   showToast(tUi('request.stopped'));
 };
 document.getElementById('promptInput').addEventListener('keydown', ev => {
@@ -1469,7 +1489,7 @@ document.getElementById('chooseFileBtn').onclick = () => document.getElementById
 document.getElementById('fileInput').onchange = ev => handleFileSelect(ev.target.files[0]);
 document.getElementById('newChatBtn').onclick = () => { currentChatId = ''; currentMessages = []; renderMessages(); refreshChats(); };
 document.getElementById('releaseMemBtn').onclick = async () => {
-  await fetch('/api/memory/release', { method: 'POST' });
+  await fetch('/api/purge-memory', { method: 'POST' });
   showToast('OK');
   pollStatus();
 };
@@ -1504,7 +1524,8 @@ document.getElementById('themeDarkBtn').onclick = () => setTheme('dark');
 document.getElementById('themeLightBtn').onclick = () => setTheme('light');
 document.getElementById('uncensoredToggle').onchange = updateModeIndicator;
 
-document.getElementById('saveGeneralBtn').onclick = () => saveSettingsPayload({
+document.getElementById('saveGeneralBtn').onclick = () => )LAIS_HTML",
+            R"LAIS_HTML(saveSettingsPayload({
   vram_chunk_offload: document.getElementById('vramOffloadToggle').checked,
   hf_token: document.getElementById('hfTokenInput').value.trim()
 });
@@ -1527,8 +1548,7 @@ document.getElementById('pyInstallPortableBtn').onclick = async () => {
   try {
     const r = await fetch('/api/python/install-portable', { method: 'POST' });
     const d = await r.json();
-    s)LAIS_HTML",
-            R"LAIS_HTML(howToast(d.ok ? ('Python OK: ' + (d.python || '')) : (d.error || 'Error'));
+    showToast(d.ok ? ('Python OK: ' + (d.python || '')) : (d.error || 'Error'));
     loadPythonStatus();
   } finally { btn.disabled = false; }
 };
@@ -1557,23 +1577,23 @@ document.getElementById('pipRunBtn').onclick = async () => {
 };
 document.getElementById('cleanUnusedVenvsBtn').onclick = async () => {
   if (!confirm(tUi('settings.python_confirm_clean'))) return;
-  const r = await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ mode: 'unused' }) });
+  const r = await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ chat_id: '', include_workspaces: false }) });
   const d = await r.json();
-  showToast(`Cleaned ${d.removed || 0} (${fmtBytes(d.freed_bytes || 0)})`);
+  showToast(`Cleaned ${d.removed_count || 0} (${fmtMb(d.freed_mb || 0)})`);
   loadPythonStatus();
 };
 document.getElementById('cleanAllVenvsBtn').onclick = async () => {
   if (!confirm(tUi('settings.python_confirm_clean'))) return;
-  const r = await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ mode: 'all' }) });
+  const r = await fetch('/api/python/clean-venvs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ chat_id: '', include_workspaces: true }) });
   const d = await r.json();
-  showToast(`Cleaned ${d.removed || 0} (${fmtBytes(d.freed_bytes || 0)})`);
+  showToast(`Cleaned ${d.removed_count || 0} (${fmtMb(d.freed_mb || 0)})`);
   loadPythonStatus();
 };
 document.getElementById('clearCacheBtn').onclick = async () => {
   if (!confirm(tUi('settings.cache_confirm'))) return;
   const r = await fetch('/api/cache/clear', { method: 'POST' });
   const d = await r.json();
-  showToast(`Freed ${fmtBytes(d.freed_bytes || 0)}`);
+  showToast(`Freed ${fmtMb(d.freed_mb || 0)}`);
   loadCacheStatus();
 };
 document.getElementById('refreshCacheBtn').onclick = loadCacheStatus;
@@ -1588,7 +1608,7 @@ document.getElementById('modelsRefreshBtn').onclick = loadCatalog;
 document.getElementById('modelsOpenFolderBtn').onclick = () => fetch('/api/models/open-folder', { method: 'POST' });
 document.getElementById('dlCancelBtn').onclick = () => fetch('/api/models/cancel', { method: 'POST' });
 document.getElementById('modelsInstallAllBtn').onclick = async () => {
-  await fetch('/api/models/download-batch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ all_missing: true }) });
+  await fetch('/api/models/install', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ selector: 'all' }) });
   startDlPolling();
 };
 document.getElementById('modelsTabs').onclick = ev => {

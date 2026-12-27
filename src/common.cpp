@@ -857,35 +857,44 @@ std::string escape(std::string_view sv) {
 // Config Implementation
 // ------------------------------------------------------------------------------
 void Config::init_paths() {
-    cache_dir       = lais_dir + "/cache";
-    bin_dir         = cache_dir + "/bin";
-    engines_dir     = cache_dir + "/engines";
-    data_dir        = cache_dir + "/data";
-    configs_dir     = lais_dir + "/configs";
-    chats_dir       = lais_dir + "/chats";
-    models_dir      = lais_dir + "/models";
-    media_out_dir   = lais_dir + "/outputs";
-    logs_dir        = lais_dir + "/logs";
-    python_dir      = lais_dir + "/python";
-    venvs_dir       = lais_dir + "/venvs";
-    workspaces_dir  = lais_dir + "/workspaces";
-    vram_chunks_dir = cache_dir + "/vram_chunks";
-    config_file     = configs_dir + "/settings.json";
-    sources_file    = configs_dir + "/sources.json";
-    models_file     = configs_dir + "/models.json";
-    sessions_file   = data_dir + "/sessions.json";
-    history_file    = cache_dir + "/history.log";
+    auto join_native = [](const std::string& base, const char* child) {
+        return (fs::path(base) / child).lexically_normal().make_preferred().string();
+    };
+    lais_dir        = fs::path(lais_dir).lexically_normal().make_preferred().string();
+    cache_dir       = join_native(lais_dir, "cache");
+    bin_dir         = join_native(cache_dir, "bin");
+    engines_dir     = join_native(cache_dir, "engines");
+    data_dir        = join_native(cache_dir, "data");
+    configs_dir     = join_native(lais_dir, "configs");
+    chats_dir       = join_native(lais_dir, "chats");
+    models_dir      = join_native(lais_dir, "models");
+    media_out_dir   = join_native(lais_dir, "outputs");
+    logs_dir        = join_native(lais_dir, "logs");
+    python_dir      = join_native(lais_dir, "python");
+    venvs_dir       = join_native(lais_dir, "venvs");
+    workspaces_dir  = join_native(lais_dir, "workspaces");
+    vram_chunks_dir = join_native(cache_dir, "vram_chunks");
+    config_file     = join_native(configs_dir, "settings.json");
+    sources_file    = join_native(configs_dir, "sources.json");
+    models_file     = join_native(configs_dir, "models.json");
+    sessions_file   = join_native(data_dir, "sessions.json");
+    history_file    = join_native(cache_dir, "history.log");
 }
 
 void Config::apply_custom_paths() {
-    cache_dir       = custom_cache_dir.empty()      ? (lais_dir + "/cache")      : custom_cache_dir;
-    models_dir      = custom_models_dir.empty()     ? (lais_dir + "/models")     : custom_models_dir;
-    chats_dir       = custom_chats_dir.empty()      ? (lais_dir + "/chats")      : custom_chats_dir;
-    media_out_dir   = custom_media_out_dir.empty()  ? (lais_dir + "/outputs")    : custom_media_out_dir;
-    venvs_dir       = custom_venvs_dir.empty()      ? (lais_dir + "/venvs")      : custom_venvs_dir;
-    workspaces_dir  = custom_workspaces_dir.empty() ? (lais_dir + "/workspaces") : custom_workspaces_dir;
-    vram_chunks_dir = cache_dir + "/vram_chunks";
-    history_file    = cache_dir + "/history.log";
+    auto norm = [](const std::string& raw, const std::string& fallback_base, const char* child) {
+        fs::path p = raw.empty() ? (fs::path(fallback_base) / child) : fs::path(raw);
+        return p.lexically_normal().make_preferred().string();
+    };
+    lais_dir        = fs::path(lais_dir).lexically_normal().make_preferred().string();
+    cache_dir       = norm(custom_cache_dir, lais_dir, "cache");
+    models_dir      = norm(custom_models_dir, lais_dir, "models");
+    chats_dir       = norm(custom_chats_dir, lais_dir, "chats");
+    media_out_dir   = norm(custom_media_out_dir, lais_dir, "outputs");
+    venvs_dir       = norm(custom_venvs_dir, lais_dir, "venvs");
+    workspaces_dir  = norm(custom_workspaces_dir, lais_dir, "workspaces");
+    vram_chunks_dir = (fs::path(cache_dir) / "vram_chunks").lexically_normal().make_preferred().string();
+    history_file    = (fs::path(cache_dir) / "history.log").lexically_normal().make_preferred().string();
 }
 
 void Config::ensure_directories() const {

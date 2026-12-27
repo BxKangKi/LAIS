@@ -36,7 +36,7 @@ std::string find_portable_python_exe(const Config& cfg) {
 #endif
     for (const auto& c : candidates) {
         if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
-            return c.string();
+            return c.lexically_normal().make_preferred().string();
         }
     }
     return {};
@@ -60,6 +60,27 @@ std::string query_python_version(const std::string& exe) {
     std::size_t nl = out.find('\n');
     if (nl != std::string::npos) out.resize(nl);
     return trim_copy(out);
+}
+
+void ensure_pip_available(const std::string& exe) {
+    if (exe.empty()) return;
+    if (run_cmd(shell_quote(exe) + " -m pip --version" +
+#ifdef _WIN32
+                " >NUL 2>&1"
+#else
+                " >/dev/null 2>&1"
+#endif
+                , true) == 0) {
+        return;
+    }
+    log_info("Bootstrapping pip via ensurepip for " + exe + " ...");
+    (void)run_cmd(shell_quote(exe) + " -m ensurepip --upgrade" +
+#ifdef _WIN32
+                  " >NUL 2>&1"
+#else
+                  " >/dev/null 2>&1"
+#endif
+                  , true);
 }
 
 fs::path venv_python_path(const fs::path& venv_dir) {
@@ -218,6 +239,7 @@ bool ensure_portable_python(const Config& cfg, std::string& out_error) {
         out_error = "Portable Python archive extracted, but python binary was not found in " + cfg.python_dir;
         return false;
     }
+    ensure_pip_available(installed);
     log_ok("Portable Python runtime ready at " + installed);
     return true;
 }
@@ -270,9 +292,9 @@ bool ensure_chat_venv(
     std::error_code ec;
     fs::create_directories(cfg.venvs_dir, ec);
     fs::create_directories(ws_dir, ec);
-    out_workspace_dir = ws_dir.string();
+    out_workspace_dir = ws_dir.lexically_normal().make_preferred().string();
 
-    fs::path vpy = venv_python_path(venv_dir);
+    fs::path vpy = venv_python_path(venv_dir).lexically_normal().make_preferred();
     if (fs::exists(vpy, ec) && fs::is_regular_file(vpy, ec)) {
         out_python_exe = vpy.string();
         return true;
@@ -293,7 +315,8 @@ bool ensure_chat_venv(
         out_error = "Failed to create Python venv for " + safe_id + ": " + out;
         return false;
     }
-    out_python_exe = vpy.string();
+    out_python_exe = vpy.lexically_normal().make_preferred().string();
+    ensure_pip_available(out_python_exe);
     log_ok("Virtual environment ready: " + out_python_exe);
     return true;
 }
@@ -514,6 +537,7 @@ bool run_pip_command(
         }
     }
 
+    ensure_pip_available(py_exe);
     // Tokenize safely and quote each token so shell metacharacters cannot inject commands
     auto tokens = split_command_tokens(trimmed_args);
     std::ostringstream cmd;
@@ -537,6 +561,7 @@ bool open_python_console(
     std::string py_exe;
     std::string ws_dir_str = cfg.workspaces_dir;
     fs::path bin_to_prepend;
+    fs::path venv_dir;
     std::string err;
 
     if (!chat_id.empty()) {
@@ -544,63 +569,120 @@ bool open_python_console(
             out_error = err;
             return false;
         }
-        bin_to_prepend = venv_bin_dir(fs::path(cfg.venvs_dir) / ChatStore::sanitize_id(chat_id));
+        venv_dir = (fs::path(cfg.venvs_dir) / ChatStore::sanitize_id(chat_id)).lexically_normal().make_preferred();
+        bin_to_prepend = venv_bin_dir(venv_dir).lexically_normal().make_preferred();
     } else {
         py_exe = resolve_base_python(cfg, true, err);
         if (py_exe.empty()) {
             out_error = err;
             return false;
         }
-        bin_to_prepend = fs::path(py_exe).parent_path();
+        bin_to_prepend = fs::path(py_exe).parent_path().lexically_normal().make_preferred();
     }
 
     std::error_code ec;
     fs::create_directories(ws_dir_str, ec);
-    fs::path pip_cache = fs::path(cfg.cache_dir) / "pip";
+    fs::path pip_cache = (fs::path(cfg.cache_dir) / "pip").lexically_normal().make_preferred();
+    fs::path tmp_dir   = (fs::path(cfg.cache_dir) / "tmp").lexically_normal().make_preferred();
     fs::create_directories(pip_cache, ec);
+    fs::create_directories(tmp_dir, ec);
+
+    py_exe = fs::path(py_exe).lexically_normal().make_preferred().string();
+    ws_dir_str = fs::path(ws_dir_str).lexically_normal().make_preferred().string();
+    ensure_pip_available(py_exe);
 
 #ifdef _WIN32
-    std::string init_cmds =
-        "/K \"title LAIS Python Console && "
-        "set \"PATH=" + bin_to_prepend.string() + ";%PATH%\" && "
-        "set \"PIP_CACHE_DIR=" + pip_cache.string() + "\" && "
-        "set \"PYTHONUTF8=1\" && "
-        "cd /d \"" + ws_dir_str + "\" && "
-        "echo [LAIS Python Console] && "
-        "echo Python: " + py_exe + " && "
-        "echo Workspace: " + ws_dir_str + " && "
-        "echo Type 'pip list' or 'pip install <pkg>' to manage packages.\"";
+    std::string path_prefix = bin_to_prepend.string();
+    fs::path scripts_dir = (bin_to_prepend / "Scripts").lexically_normal().make_preferred();
+    if (fs::exists(scripts_dir, ec)) {
+        path_prefix += ";" + scripts_dir.string();
+    }
+    fs::path activate_bat = venv_dir.empty()
+        ? fs::path{}
+        : (venv_dir / "Scripts" / "activate.bat").lexically_normal().make_preferred();
 
+    fs::path init_bat = (tmp_dir / "lais_py_console.cmd").lexically_normal().make_preferred();
+    std::ostringstream bat;
+    bat << "@echo off\r\n"
+        << "chcp 65001 >nul\r\n"
+        << "title LAIS Python Console\r\n"
+        << "set \"PYTHONUTF8=1\"\r\n"
+        << "set \"PYTHONIOENCODING=utf-8\"\r\n"
+        << "set \"PIP_CACHE_DIR=" << pip_cache.string() << "\"\r\n"
+        << "set \"LAIS_WORKSPACE=" << ws_dir_str << "\"\r\n"
+        << "set \"PATH=" << path_prefix << ";%PATH%\"\r\n";
+    if (!activate_bat.empty() && fs::exists(activate_bat, ec)) {
+        bat << "call \"" << activate_bat.string() << "\"\r\n";
+    }
+    bat << "doskey python=\"" << py_exe << "\" $*\r\n"
+        << "doskey python3=\"" << py_exe << "\" $*\r\n"
+        << "doskey pip=\"" << py_exe << "\" -m pip $*\r\n"
+        << "doskey pip3=\"" << py_exe << "\" -m pip $*\r\n"
+        << "cd /d \"" << ws_dir_str << "\"\r\n"
+        << "echo [LAIS Python Console]\r\n"
+        << "echo Python   : " << py_exe << "\r\n"
+        << "echo Workspace: " << ws_dir_str << "\r\n"
+        << "\"" << py_exe << "\" --version\r\n"
+        << "\"" << py_exe << "\" -m pip --version\r\n"
+        << "echo Type 'pip list' or 'pip install PACKAGE_NAME' to manage packages.\r\n"
+        << "echo.\r\n";
+
+    if (!write_file_atomic(init_bat, bat.str(), 0644)) {
+        out_error = "Failed to create Python console launcher script: " + init_bat.string();
+        return false;
+    }
+
+    std::string cmd_args = "/K \"" + init_bat.string() + "\"";
     HINSTANCE h = ::ShellExecuteA(
-        nullptr, "open", "cmd.exe", init_cmds.c_str(), ws_dir_str.c_str(), SW_SHOWNORMAL);
+        nullptr, "open", "cmd.exe", cmd_args.c_str(), ws_dir_str.c_str(), SW_SHOWNORMAL);
     if (reinterpret_cast<intptr_t>(h) <= 32) {
         out_error = "Failed to open Windows Command Prompt for Python console.";
         return false;
     }
     return true;
 #else
-    std::string shell_cmd =
-        "export PATH=" + shell_quote(bin_to_prepend.string()) + ":\"$PATH\"; "
-        "export PIP_CACHE_DIR=" + shell_quote(pip_cache.string()) + "; "
-        "export PYTHONUTF8=1; "
-        "cd " + shell_quote(ws_dir_str) + "; "
-        "echo '[LAIS Python Console]'; "
-        "echo 'Python: " + py_exe + "'; "
-        "echo 'Workspace: " + ws_dir_str + "'; "
-        "echo 'Use pip install / pip list to manage packages.'; "
-        "exec bash";
+    fs::path activate_sh = venv_dir.empty()
+        ? fs::path{}
+        : (venv_dir / "bin" / "activate").lexically_normal().make_preferred();
+    fs::path rc_file = (tmp_dir / "lais_py_console.rc").lexically_normal().make_preferred();
+    std::ostringstream rc;
+    rc << "[ -f \"$HOME/.bashrc\" ] && source \"$HOME/.bashrc\"\n"
+       << "export PATH=" << shell_quote(bin_to_prepend.string()) << ":\"$PATH\"\n"
+       << "export PIP_CACHE_DIR=" << shell_quote(pip_cache.string()) << "\n"
+       << "export LAIS_WORKSPACE=" << shell_quote(ws_dir_str) << "\n"
+       << "export PYTHONUTF8=1\n";
+    if (!activate_sh.empty() && fs::exists(activate_sh, ec)) {
+        rc << "source " << shell_quote(activate_sh.string()) << "\n";
+    }
+    rc << "python() { " << shell_quote(py_exe) << " \"$@\"; }\n"
+       << "python3() { " << shell_quote(py_exe) << " \"$@\"; }\n"
+       << "pip() { " << shell_quote(py_exe) << " -m pip \"$@\"; }\n"
+       << "pip3() { " << shell_quote(py_exe) << " -m pip \"$@\"; }\n"
+       << "cd " << shell_quote(ws_dir_str) << "\n"
+       << "echo '[LAIS Python Console]'\n"
+       << "echo 'Python   : " << py_exe << "'\n"
+       << "echo 'Workspace: " << ws_dir_str << "'\n"
+       << shell_quote(py_exe) << " --version\n"
+       << shell_quote(py_exe) << " -m pip --version\n"
+       << "echo 'Type pip list or pip install PACKAGE_NAME to manage packages.'\n";
 
+    if (!write_file_atomic(rc_file, rc.str(), 0644)) {
+        out_error = "Failed to create Python console rc script: " + rc_file.string();
+        return false;
+    }
+
+    std::string bash_cmd = "bash --rcfile " + shell_quote(rc_file.string());
     std::string term_cmd;
     if (command_exists("x-terminal-emulator")) {
-        term_cmd = "x-terminal-emulator -e bash -c " + shell_quote(shell_cmd) + " >/dev/null 2>&1 &";
+        term_cmd = "x-terminal-emulator -e " + bash_cmd + " >/dev/null 2>&1 &";
     } else if (command_exists("gnome-terminal")) {
-        term_cmd = "gnome-terminal -- bash -c " + shell_quote(shell_cmd) + " >/dev/null 2>&1 &";
+        term_cmd = "gnome-terminal -- " + bash_cmd + " >/dev/null 2>&1 &";
     } else if (command_exists("konsole")) {
-        term_cmd = "konsole -e bash -c " + shell_quote(shell_cmd) + " >/dev/null 2>&1 &";
+        term_cmd = "konsole -e " + bash_cmd + " >/dev/null 2>&1 &";
     } else if (command_exists("xfce4-terminal")) {
-        term_cmd = "xfce4-terminal -e " + shell_quote("bash -c " + shell_quote(shell_cmd)) + " >/dev/null 2>&1 &";
+        term_cmd = "xfce4-terminal -e " + shell_quote(bash_cmd) + " >/dev/null 2>&1 &";
     } else if (command_exists("xterm")) {
-        term_cmd = "xterm -e bash -c " + shell_quote(shell_cmd) + " >/dev/null 2>&1 &";
+        term_cmd = "xterm -e " + bash_cmd + " >/dev/null 2>&1 &";
     } else {
         out_error = "No terminal emulator (gnome-terminal, konsole, xfce4-terminal, xterm) found. Use the built-in pip runner below.";
         return false;
