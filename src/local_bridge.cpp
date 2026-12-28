@@ -56,11 +56,33 @@ static std::string extract_query_param(std::string_view raw_path, std::string_vi
 }
 
 LocalApiDispatcher::LocalApiDispatcher(const Config& cfg, InferenceCoordinator& coord)
-    : cfg_(cfg), coord_(coord) {}
+    : cfg_(cfg), coord_(coord) {
+    purge_all_secret_sessions(cfg_);
+}
 
 std::string LocalApiDispatcher::current_media_out_dir() const {
     std::lock_guard<std::mutex> lk(cfg_mu_);
     return cfg_.media_out_dir;
+}
+
+fs::path LocalApiDispatcher::resolve_media_path(std::string_view rel_media_subpath) const {
+    Config c;
+    {
+        std::lock_guard<std::mutex> lk(cfg_mu_);
+        c = cfg_;
+    }
+    if (rel_media_subpath.rfind("secret/", 0) == 0) {
+        std::string_view rest = rel_media_subpath.substr(7);
+        std::size_t slash = rest.find('/');
+        if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size()) return {};
+        std::string sid = ChatStore::sanitize_id(rest.substr(0, slash));
+        std::string fname = fs::path(std::string(rest.substr(slash + 1))).filename().string();
+        if (sid.empty() || fname.empty() || fname == "." || fname == "..") return {};
+        return secret_session_dir(c, sid) / fname;
+    }
+    std::string fname = fs::path(std::string(rel_media_subpath)).filename().string();
+    if (fname.empty() || fname == "." || fname == "..") return {};
+    return fs::path(c.media_out_dir) / fname;
 }
 
 LocalApiDispatcher::~LocalApiDispatcher() {
@@ -71,6 +93,7 @@ LocalApiDispatcher::~LocalApiDispatcher() {
     if (dl_thread_.joinable()) {
         dl_thread_.join();
     }
+    purge_all_secret_sessions(cfg_);
 }
 
 bool LocalApiDispatcher::valid_request_id(const std::string& id) {
@@ -512,8 +535,9 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             std::lock_guard<std::mutex> lk(cfg_mu_);
             c = cfg_;
         }
-        std::string py_err;
+        std::string py_err, ff_err;
         std::string resolved_py = resolve_base_python(c, false, py_err);
+        std::string resolved_ff = resolve_ffmpeg_executable(c, false, ff_err);
         std::ostringstream o;
         o << "{"
           << "\"ok\":true,"
@@ -525,15 +549,20 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
           << "\"python_dir\":\"" << json::escape(c.python_dir) << "\","
           << "\"venvs_dir\":\"" << json::escape(c.venvs_dir) << "\","
           << "\"workspaces_dir\":\"" << json::escape(c.workspaces_dir) << "\","
+          << "\"memory_dir\":\"" << json::escape(c.memory_dir) << "\","
           << "\"python_executable\":\"" << json::escape(c.python_executable) << "\","
           << "\"resolved_python_executable\":\"" << json::escape(resolved_py) << "\","
+          << "\"ffmpeg_executable\":\"" << json::escape(c.ffmpeg_executable) << "\","
+          << "\"resolved_ffmpeg_executable\":\"" << json::escape(resolved_ff) << "\","
           << "\"custom_models_dir\":\"" << json::escape(c.custom_models_dir) << "\","
           << "\"custom_chats_dir\":\"" << json::escape(c.custom_chats_dir) << "\","
           << "\"custom_media_out_dir\":\"" << json::escape(c.custom_media_out_dir) << "\","
           << "\"custom_cache_dir\":\"" << json::escape(c.custom_cache_dir) << "\","
           << "\"custom_venvs_dir\":\"" << json::escape(c.custom_venvs_dir) << "\","
           << "\"custom_workspaces_dir\":\"" << json::escape(c.custom_workspaces_dir) << "\","
+          << "\"custom_memory_dir\":\"" << json::escape(c.custom_memory_dir) << "\","
           << "\"vram_chunk_offload\":" << (c.vram_chunk_offload ? "true" : "false") << ","
+          << "\"default_uncensored\":" << (c.default_uncensored ? "true" : "false") << ","
           << "\"hf_token_set\":" << (!c.hf_token.empty() ? "true" : "false")
           << "}";
         return {200, "application/json", o.str()};
@@ -547,13 +576,16 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
         {
             std::lock_guard<std::mutex> lk(cfg_mu_);
             if (j.get("python_executable"))     cfg_.python_executable     = trim_copy(j.get_string("python_executable", ""));
+            if (j.get("ffmpeg_executable"))     cfg_.ffmpeg_executable     = trim_copy(j.get_string("ffmpeg_executable", ""));
             if (j.get("custom_models_dir"))     cfg_.custom_models_dir     = trim_copy(j.get_string("custom_models_dir", ""));
             if (j.get("custom_chats_dir"))      cfg_.custom_chats_dir      = trim_copy(j.get_string("custom_chats_dir", ""));
             if (j.get("custom_media_out_dir"))  cfg_.custom_media_out_dir  = trim_copy(j.get_string("custom_media_out_dir", ""));
             if (j.get("custom_cache_dir"))      cfg_.custom_cache_dir      = trim_copy(j.get_string("custom_cache_dir", ""));
             if (j.get("custom_venvs_dir"))      cfg_.custom_venvs_dir      = trim_copy(j.get_string("custom_venvs_dir", ""));
             if (j.get("custom_workspaces_dir")) cfg_.custom_workspaces_dir = trim_copy(j.get_string("custom_workspaces_dir", ""));
+            if (j.get("custom_memory_dir"))     cfg_.custom_memory_dir     = trim_copy(j.get_string("custom_memory_dir", ""));
             if (j.get("vram_chunk_offload"))    cfg_.vram_chunk_offload    = j.get_bool("vram_chunk_offload", cfg_.vram_chunk_offload);
+            if (j.get("default_uncensored"))    cfg_.default_uncensored    = j.get_bool("default_uncensored", cfg_.default_uncensored);
             if (const json::Value* tk = j.get("hf_token"); tk && tk->is_string()) {
                 std::string tval = trim_copy(tk->as_string());
                 if (tval != "__KEEP__") cfg_.hf_token = tval;
@@ -564,6 +596,61 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             updated = cfg_;
         }
         coord_.update_config(updated);
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+
+    // Persistent User Memory & Fine-Tuning Dataset API (LAIS/memory - base weights untouched)
+    if (method == "GET" && path == "/api/memory/status") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        return {200, "application/json", MemoryStore::status_json(c)};
+    }
+    if (method == "POST" && path == "/api/memory/add") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        bool ok = MemoryStore::add_manual_memory(c, j.get_string("text", ""), j.get_string("category", "user"));
+        return {200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Empty memory text\"}"};
+    }
+    if (method == "POST" && path == "/api/memory/delete") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        bool ok = MemoryStore::delete_memory(c, j.get_string("id", ""));
+        return {200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}"};
+    }
+    if (method == "POST" && path == "/api/memory/clear") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        bool clear_prof = j.get_bool("clear_profile", true);
+        bool clear_ds   = j.get_bool("clear_finetune_dataset", false);
+        MemoryStore::clear_memory(c, clear_prof, clear_ds);
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+    if (method == "POST" && path == "/api/memory/open-folder") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        std::error_code ec;
+        fs::create_directories(c.memory_dir, ec);
+#ifdef _WIN32
+        std::wstring wpath = fs::path(c.memory_dir).wstring();
+        ::ShellExecuteW(nullptr, L"open", wpath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+        run_cmd("xdg-open " + shell_quote(c.memory_dir) + " >/dev/null 2>&1 &", true);
+#endif
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+    if (method == "POST" && path == "/api/secret/purge") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        std::string sid = j.get_string("session_id", "");
+        if (sid.empty()) {
+            purge_all_secret_sessions(c);
+        } else {
+            purge_secret_session(c, sid);
+        }
         return {200, "application/json", "{\"ok\":true}"};
     }
 
@@ -646,6 +733,34 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
         o << std::fixed << std::setprecision(2)
           << "{\"ok\":true,\"removed_count\":" << removed << ",\"freed_mb\":" << freed_mb << "}";
         return {200, "application/json", o.str()};
+    }
+
+    // FFmpeg Portable Runtime Management API
+    if (method == "GET" && path == "/api/ffmpeg/status") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        FfmpegRuntimeStatus st = inspect_ffmpeg_runtime(c);
+        std::ostringstream o;
+        o << "{"
+          << "\"ok\":true,"
+          << "\"available\":" << (st.available ? "true" : "false") << ","
+          << "\"is_portable\":" << (st.is_portable ? "true" : "false") << ","
+          << "\"is_custom\":" << (st.is_custom ? "true" : "false") << ","
+          << "\"executable_path\":\"" << json::escape(st.executable_path) << "\","
+          << "\"version\":\"" << json::escape(st.version) << "\","
+          << "\"ffmpeg_dir\":\"" << json::escape(st.ffmpeg_dir) << "\""
+          << "}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && path == "/api/ffmpeg/install-portable") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        std::string err;
+        bool ok = ensure_portable_ffmpeg(c, err);
+        if (!ok) {
+            return {500, "application/json", "{\"ok\":false,\"error\":\"" + json::escape(err) + "\"}"};
+        }
+        return {200, "application/json", "{\"ok\":true}"};
     }
 
     // Cache Management API
@@ -851,22 +966,37 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             return {200, "application/json", mlist.str()};
         }
         if (method == "GET" && path == "/api/chats") {
-            return {200, "application/json", ChatStore::list_sessions_json(cfg_)};
+            Config c;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+            return {200, "application/json", ChatStore::list_sessions_json(c)};
+        }
+        if (method == "POST" && path == "/api/chats/create") {
+            Config c;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+            json::Value j = json::parse(body);
+            return {200, "application/json",
+                    ChatStore::create_session_json(c, j.get_string("title", ""))};
         }
         if (method == "POST" && path == "/api/chats/branch") {
+            Config c;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
             json::Value j = json::parse(body);
             return {200, "application/json",
                     ChatStore::branch_session_json(
-                        cfg_,
-                        j.get_string("source_chat_id", ""),
+                        c,
+                        j.get_string("source_chat_id", j.get_string("chat_id", "")),
                         static_cast<int>(j.get_int("message_index", -1)),
                         j.get_string("title", ""))};
         }
         if (method == "GET" && path.rfind("/api/chats/", 0) == 0) {
-            return {200, "application/json", ChatStore::load_session_json(cfg_, path.substr(11))};
+            Config c;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+            return {200, "application/json", ChatStore::load_session_json(c, path.substr(11))};
         }
         if (method == "DELETE" && path.rfind("/api/chats/", 0) == 0) {
-            bool ok = ChatStore::delete_session(cfg_, path.substr(11));
+            Config c;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+            bool ok = ChatStore::delete_session(c, path.substr(11));
             return {200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}"};
         }
         if (method == "GET" && path == "/api/system-stats") {
@@ -898,7 +1028,7 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             std::string sys      = j.get_string("system", "");
             std::string img64    = j.get_string("image_base64", "");
             std::string chat_id  = j.get_string("chat_id", "");
-            std::string att_name = j.get_string("attached_name", "");
+            std::string att_name = j.get_string("attached_name", j.get_string("file_name", ""));
 
             if (prompt.empty()) {
                 if (const json::Value* msgs = j.get("messages"); msgs && msgs->is_array()) {
@@ -940,7 +1070,7 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
                 }
             }
 
-            std::string mode = j.get_string("task_mode", "chat");
+            std::string mode = j.get_string("task_mode", j.get_string("task", "chat"));
             std::string req_model = to_lower_ascii(j.get_string("model", ""));
             if (req_model.find("coder") != std::string::npos) mode = "coder";
 
@@ -949,7 +1079,8 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
                             j.get_bool("reasoning", false) ||
                             (req_model.find("thinking") != std::string::npos);
             bool web_search   = j.get_bool("web_search", false);
-            bool default_unc  = cfg_.default_uncensored;
+            bool default_unc = false;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); default_unc = cfg_.default_uncensored; }
             if (req_model.find("uncensored") != std::string::npos ||
                 req_model.find("abliterated") != std::string::npos ||
                 req_model == "llm_high" || req_model == "llm_eco" ||
@@ -971,8 +1102,34 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
 
             bool python_exec = j.get_bool("python_exec", mode == "coder");
             std::string file64 = j.get_string("file_base64", "");
+            std::string file_text = j.get_string("file_text", "");
+            if (file64.empty() && !file_text.empty()) {
+                file64 = base64_encode_bytes(file_text);
+                if (!att_name.empty()) {
+                    prompt = "[Attached file: " + att_name + "]\n```\n" +
+                             (file_text.size() > 16000 ? file_text.substr(0, 16000) + "\n...(truncated)" : file_text) +
+                             "\n```\n\n" + prompt;
+                }
+            }
+            bool secret_mode = j.get_bool("secret_mode", false);
+            std::string secret_sid = j.get_string("secret_session_id", "");
+            std::vector<ChatTurn> ephemeral_history;
+            if (secret_mode) {
+                if (const json::Value* harr = j.get("history"); harr && harr->is_array()) {
+                    const auto& hvec = std::get<json::Array>(harr->v);
+                    ephemeral_history.reserve(std::min<std::size_t>(hvec.size(), 12));
+                    std::size_t start = hvec.size() > 12 ? hvec.size() - 12 : 0;
+                    for (std::size_t hi = start; hi < hvec.size(); ++hi) {
+                        if (!hvec[hi].is_object()) continue;
+                        std::string hr = hvec[hi].get_string("role", "user");
+                        std::string hc = hvec[hi].get_string("content", "");
+                        if (!hc.empty()) ephemeral_history.push_back(ChatTurn{hr, hc});
+                    }
+                }
+            }
             std::string resp = coord_.handle_chat_completion(
-                prompt, sys, mode, thinking, web_search, img64, tier, uncensored, chat_id, att_name, python_exec, file64);
+                prompt, sys, mode, thinking, web_search, img64, tier, uncensored, chat_id, att_name, python_exec, file64,
+                secret_mode, secret_sid, ephemeral_history);
             return {200, "application/json", resp};
         }
         if (method == "POST" && path == "/api/generate-image") {
@@ -983,10 +1140,12 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
                 static_cast<int>(j.get_int("height", 1024)),
                 static_cast<int>(j.get_int("steps", 0)),
                 j.get_string("tier", "auto"),
-                j.get_bool("uncensored", cfg_.default_uncensored),
+                j.get_bool("uncensored", [&]{ std::lock_guard<std::mutex> lk(cfg_mu_); return cfg_.default_uncensored; }()),
                 static_cast<int64_t>(j.get_int("seed", -1)),
                 j.get_string("chat_id", ""),
-                j.get_string("attached_name", ""));
+                j.get_string("attached_name", ""),
+                j.get_bool("secret_mode", false),
+                j.get_string("secret_session_id", ""));
             return {200, "application/json", resp};
         }
         if (method == "POST" && path == "/api/generate-video") {
@@ -998,11 +1157,13 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
                 static_cast<int>(j.get_int("height", 480)),
                 static_cast<int>(j.get_int("frames", 33)),
                 j.get_string("tier", "auto"),
-                j.get_bool("uncensored", cfg_.default_uncensored),
+                j.get_bool("uncensored", [&]{ std::lock_guard<std::mutex> lk(cfg_mu_); return cfg_.default_uncensored; }()),
                 static_cast<int64_t>(j.get_int("seed", -1)),
                 j.get_string("chat_id", ""),
                 j.get_string("attached_name", ""),
-                static_cast<int>(j.get_int("duration_sec", 0)));
+                static_cast<int>(j.get_int("duration_sec", 0)),
+                j.get_bool("secret_mode", false),
+                j.get_string("secret_session_id", ""));
             return {200, "application/json", resp};
         }
         if (method == "POST" && path == "/api/generate-music") {
@@ -1012,9 +1173,11 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
                 j.get_string("lyrics", "[instrumental]"),
                 static_cast<int>(j.get_int("seconds", 60)),
                 j.get_string("tier", "auto"),
-                j.get_bool("uncensored", cfg_.default_uncensored),
+                j.get_bool("uncensored", [&]{ std::lock_guard<std::mutex> lk(cfg_mu_); return cfg_.default_uncensored; }()),
                 j.get_string("chat_id", ""),
-                j.get_string("attached_name", ""));
+                j.get_string("attached_name", ""),
+                j.get_bool("secret_mode", false),
+                j.get_string("secret_session_id", ""));
             return {200, "application/json", resp};
         }
 

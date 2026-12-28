@@ -873,7 +873,10 @@ std::string InferenceCoordinator::handle_chat_completion(
     const std::string& chat_id,
     const std::string& attached_name,
     bool python_exec_on,
-    const std::string& file_base64) {
+    const std::string& file_base64,
+    bool secret_mode,
+    const std::string& secret_session_id,
+    const std::vector<ChatTurn>& ephemeral_history) {
 
     generation_checkpoint();
     std::string rag_context;
@@ -974,6 +977,12 @@ std::string InferenceCoordinator::handle_chat_completion(
             "However, keep ordinary, non-adult questions completely normal, factual, and on-topic; "
             "never inject NSFW or sexual themes unless the user explicitly asks for them.";
     }
+    if (!secret_mode) {
+        std::string mem_ctx = MemoryStore::build_prompt_context(cfg_);
+        if (!mem_ctx.empty()) {
+            effective_sys += mem_ctx;
+        }
+    }
     if (!rag_context.empty()) {
         effective_sys += "\n\n[Live DuckDuckGo Web Search Context]:\n" + rag_context;
     }
@@ -1007,7 +1016,15 @@ std::string InferenceCoordinator::handle_chat_completion(
         }
     }
 
+    bool python_missing_runtime = false;
     if (active_python_mode) {
+        std::string py_chk_err;
+        if (resolve_base_python(cfg_, false, py_chk_err).empty()) {
+            python_missing_runtime = true;
+            if (!file_base64.empty() && !attached_name.empty()) {
+                return R"({"ok":false,"missing_runtime":"python","error":"Python runtime is required to extract and run project code in an isolated LAIS virtual environment. Install Portable Python or set its path in Settings."})";
+            }
+        }
         effective_sys +=
             "\n\n[LAIS Local Python Workspace & Isolated Virtual Environment]\n"
             "You have an isolated Python virtual environment and working directory inside the LAIS folder "
@@ -1021,7 +1038,9 @@ std::string InferenceCoordinator::handle_chat_completion(
     }
 
     std::vector<ChatTurn> history_turns;
-    if (!chat_id.empty()) {
+    if (secret_mode) {
+        history_turns = ephemeral_history;
+    } else if (!chat_id.empty()) {
         history_turns = ChatStore::load_recent_turns(cfg_, effective_chat_id, 10);
     }
 
@@ -1183,20 +1202,29 @@ std::string InferenceCoordinator::handle_chat_completion(
         agent_turns.push_back(ChatTurn{"user", obs.str() + "\nContinue with the task or provide the final answer to the user."});
     }
 
-    std::string dl_filename = "response_" + std::to_string(std::time(nullptr)) + "_" + std::to_string(seq_val) + ".md";
-    fs::path dl_path = fs::path(cfg_.media_out_dir) / dl_filename;
-    write_file_atomic(dl_path, clean_reply, 0644);
-    std::string download_url = latest_artifact_download.empty()
-        ? ("/media/" + dl_filename + "?download=1")
-        : latest_artifact_download;
+    std::string dl_filename;
+    std::string download_url;
+    std::string saved_chat_id;
+    if (!secret_mode) {
+        dl_filename = "response_" + std::to_string(std::time(nullptr)) + "_" + std::to_string(seq_val) + ".md";
+        fs::path dl_path = fs::path(cfg_.media_out_dir) / dl_filename;
+        write_file_atomic(dl_path, clean_reply, 0644);
+        download_url = latest_artifact_download.empty()
+            ? ("/media/" + dl_filename + "?download=1")
+            : latest_artifact_download;
+        saved_chat_id = ChatStore::append_exchange(
+            cfg_, effective_chat_id, prompt, attached_name, clean_reply, final_thinking,
+            route.selected_tier, route.model_name, route.reason,
+            "", download_url, "text");
+        MemoryStore::record_interaction(cfg_, saved_chat_id, "chat", prompt, clean_reply);
+    } else {
+        (void)secret_session_id;
+    }
 
-    std::string saved_chat_id = ChatStore::append_exchange(
-        cfg_, effective_chat_id, prompt, attached_name, clean_reply, final_thinking,
-        route.selected_tier, route.model_name, route.reason,
-        "", download_url, "text");
-
-    purge_dram_and_pagecache(cfg_.models_dir);
     MemoryStats mem_after = query_memory_stats_sync();
+    if (mem_after.dram_used_pct >= 75) {
+        purge_dram_and_pagecache(cfg_.models_dir);
+    }
     {
         std::lock_guard<std::mutex> slk(state_mu_);
         cached_stats_ = mem_after;
@@ -1205,6 +1233,7 @@ std::string InferenceCoordinator::handle_chat_completion(
     std::ostringstream out;
     out << "{"
         << "\"ok\":true,"
+        << (python_missing_runtime ? "\"missing_runtime\":\"python\"," : "")
         << "\"chat_id\":\"" << json::escape(saved_chat_id) << "\","
         << "\"kind\":\"text\","
         << "\"download_url\":\"" << json::escape(download_url) << "\","
@@ -1234,7 +1263,9 @@ std::string InferenceCoordinator::handle_image_generation(
     bool uncensored,
     int64_t seed,
     const std::string& chat_id,
-    const std::string& attached_name) {
+    const std::string& attached_name,
+    bool secret_mode,
+    const std::string& secret_session_id) {
 
     ExecutionGuard lk(*this);
     touch_activity();
@@ -1250,7 +1281,7 @@ std::string InferenceCoordinator::handle_image_generation(
     if (!uncensored && contains_explicit_nsfw_intent(prompt)) {
         std::string msg = "🛡️ [검열 적용 (Safe Mode) 안내] 현재 '검열 적용 (Safe Mode)' 상태이므로 성인/노출(NSFW) 이미지 생성이 차단되었습니다. "
                           "무검열 생성을 원하시면 상단 바의 '🛡️ 검열 적용 (Safe Mode)' 버튼을 클릭해 '🔓 검열 해제 (Uncensored)'로 전환한 뒤 다시 실행해 주세요.";
-        std::string saved_chat_id = ChatStore::append_exchange(
+        std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
             cfg_, chat_id, prompt, attached_name, msg, "",
             route.selected_tier, "Safe Mode Content Filter", "Blocked explicit NSFW prompt in Safe Mode",
             "", "", "text");
@@ -1266,6 +1297,36 @@ std::string InferenceCoordinator::handle_image_generation(
     // 2. Translate non-ASCII (Korean, Japanese, Chinese, etc.) prompt to literal English
     bool was_translated = false;
     std::string effective_prompt = translate_media_prompt_to_english_locked(prompt, uncensored, was_translated);
+    if (!uncensored && was_translated && contains_explicit_nsfw_intent(effective_prompt)) {
+        std::string msg = "🛡️ [검열 모드 안내] 현재 '검열 모드 (일반)' 상태이므로 성인/노출(NSFW) 영상 생성이 차단되었습니다. "
+                          "무검열 생성을 원하시면 입력창 아래의 '🛡️ 검열 모드 (일반)' 버튼을 눌러 '🔓 무검열 모드'로 전환한 뒤 다시 실행해 주세요.";
+        std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
+            cfg_, chat_id, prompt, attached_name, msg, "",
+            route.selected_tier, "Safe Mode Content Filter", "Blocked explicit NSFW translated prompt in Safe Mode",
+            "", "", "text");
+        std::ostringstream out;
+        out << "{\"ok\":true,\"chat_id\":\"" << json::escape(saved_chat_id) << "\","
+            << "\"kind\":\"text\",\"thinking\":\"\",\"reply\":\"" << json::escape(msg) << "\","
+            << "\"selected_tier\":\"" << json::escape(route.selected_tier) << "\","
+            << "\"selected_model\":\"Safe Mode Content Filter\","
+            << "\"routing_reason\":\"Blocked explicit NSFW translated prompt in Safe Mode\"}";
+        return out.str();
+    }
+    if (!uncensored && was_translated && contains_explicit_nsfw_intent(effective_prompt)) {
+        std::string msg = "🛡️ [검열 모드 안내] 현재 '검열 모드 (일반)' 상태이므로 성인/노출(NSFW) 이미지 생성이 차단되었습니다. "
+                          "무검열 생성을 원하시면 입력창 아래의 '🛡️ 검열 모드 (일반)' 버튼을 눌러 '🔓 무검열 모드'로 전환한 뒤 다시 실행해 주세요.";
+        std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
+            cfg_, chat_id, prompt, attached_name, msg, "",
+            route.selected_tier, "Safe Mode Content Filter", "Blocked explicit NSFW translated prompt in Safe Mode",
+            "", "", "text");
+        std::ostringstream out;
+        out << "{\"ok\":true,\"chat_id\":\"" << json::escape(saved_chat_id) << "\","
+            << "\"kind\":\"text\",\"thinking\":\"\",\"reply\":\"" << json::escape(msg) << "\","
+            << "\"selected_tier\":\"" << json::escape(route.selected_tier) << "\","
+            << "\"selected_model\":\"Safe Mode Content Filter\","
+            << "\"routing_reason\":\"Blocked explicit NSFW translated prompt in Safe Mode\"}";
+        return out.str();
+    }
 
     stop_llama_server_locked();
     purge_dram_and_pagecache(cfg_.models_dir);
@@ -1322,7 +1383,10 @@ std::string InferenceCoordinator::handle_image_generation(
     if (!lora.empty()) generator_prompt += " " + profile.get_string("lora_trigger") + " <lora:" +
         lora.stem().string() + ":" + std::to_string(profile_number(profile, "lora_scale", 0.8)) + ">";
     const std::string filename = "image_" + std::to_string(std::time(nullptr)) + "_" + std::to_string(eff_seed % 10000) + ".png";
-    const fs::path out_file = fs::path(cfg_.media_out_dir) / filename;
+    const std::string safe_secret_sid = ChatStore::sanitize_id(secret_session_id).empty() ? "ephemeral" : ChatStore::sanitize_id(secret_session_id);
+    fs::path out_dir_eff = secret_mode ? secret_session_dir(cfg_, safe_secret_sid) : fs::path(cfg_.media_out_dir);
+    { std::error_code mk_ec; fs::create_directories(out_dir_eff, mk_ec); }
+    const fs::path out_file = out_dir_eff / filename;
     set_active_badge("Running image generator (" + route.selected_tier + ")");
     std::ostringstream cmd;
     cmd << shell_quote(sd_bin.string()) << " --diffusion-model " << shell_quote(chosen_unet.string())
@@ -1352,7 +1416,7 @@ std::string InferenceCoordinator::handle_image_generation(
         if (use_high) {
             log_warn("Image quality tier exceeded VRAM; retrying Eco on CUDA.");
             lk.unlock();
-            return handle_image_generation(prompt, width, height, steps, "eco", uncensored, eff_seed, chat_id, attached_name);
+            return handle_image_generation(prompt, width, height, steps, "eco", uncensored, eff_seed, chat_id, attached_name, secret_mode, secret_session_id);
         } else if (cfg_.vram_chunk_offload) {
             log_warn("Eco image generation exceeded VRAM; retrying with CPU/VAE chunked offload.");
             std::ostringstream offload_cmd;
@@ -1381,18 +1445,28 @@ std::string InferenceCoordinator::handle_image_generation(
                                "). Inspect " + cfg_.logs_dir + "/sd-image.log", route);
     }
 
-    std::string media_url = "/media/" + filename;
+    std::string media_url = secret_mode ? ("/media/secret/" + safe_secret_sid + "/" + filename) : ("/media/" + filename);
     std::string download_url = media_url + "?download=1";
     std::string md = "Generated Image: " + filename + " (" + std::to_string(safe_w) + "x" +
-                     std::to_string(safe_h) + ", seed " + std::to_string(eff_seed) + ")";
+                     std::to_string(safe_h) + ")";
+    std::ostringstream img_details;
+    img_details << "Prompt: " << prompt;
     if (was_translated) {
-        md += "\n[Auto-Translated English Prompt]: " + effective_prompt;
+        img_details << "\nAuto-Translated English Prompt: " << effective_prompt;
     }
-    std::string saved_chat_id = ChatStore::append_exchange(
-        cfg_, chat_id, prompt, attached_name, md, "",
-        route.selected_tier, route.model_name, route.reason,
-        media_url, download_url, "image");
-    return make_media_json(md, media_url, download_url, filename, "image", saved_chat_id, route, mem_after);
+    img_details << "\nResolution: " << safe_w << "x" << safe_h
+                << " • Steps: " << safe_steps
+                << " • Seed: " << eff_seed;
+    const std::string prompt_details = img_details.str();
+    std::string saved_chat_id;
+    if (!secret_mode) {
+        saved_chat_id = ChatStore::append_exchange(
+            cfg_, chat_id, prompt, attached_name, md, prompt_details,
+            route.selected_tier, route.model_name, route.reason,
+            media_url, download_url, "image");
+        MemoryStore::record_interaction(cfg_, saved_chat_id, "image", prompt, md);
+    }
+    return make_media_json(md, media_url, download_url, filename, "image", saved_chat_id, route, mem_after, prompt_details);
 }
 
 std::string InferenceCoordinator::handle_video_generation(
@@ -1406,7 +1480,9 @@ std::string InferenceCoordinator::handle_video_generation(
     int64_t seed,
     const std::string& chat_id,
     const std::string& attached_name,
-    int duration_sec) {
+    int duration_sec,
+    bool secret_mode,
+    const std::string& secret_session_id) {
 
     ExecutionGuard lk(*this);
     touch_activity();
@@ -1422,7 +1498,7 @@ std::string InferenceCoordinator::handle_video_generation(
     if (!uncensored && contains_explicit_nsfw_intent(prompt)) {
         std::string msg = "🛡️ [검열 적용 (Safe Mode) 안내] 현재 '검열 적용 (Safe Mode)' 상태이므로 성인/노출(NSFW) 영상 생성이 차단되었습니다. "
                           "무검열 생성을 원하시면 상단 바의 '🛡️ 검열 적용 (Safe Mode)' 버튼을 클릭해 '🔓 검열 해제 (Uncensored)'로 전환한 뒤 다시 실행해 주세요.";
-        std::string saved_chat_id = ChatStore::append_exchange(
+        std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
             cfg_, chat_id, prompt, attached_name, msg, "",
             route.selected_tier, "Safe Mode Content Filter", "Blocked explicit NSFW prompt in Safe Mode",
             "", "", "text");
@@ -1490,7 +1566,10 @@ std::string InferenceCoordinator::handle_video_generation(
     const double cfg_scale = cfg_value ? cfg_value->as_double(6.0) : 6.0;
     const std::string stamp = std::to_string(std::time(nullptr)) + "_" + std::to_string(eff_seed % 10000);
     const std::string filename = "video_" + stamp + ".webm";
-    const fs::path out_file = fs::path(cfg_.media_out_dir) / filename;
+    const std::string safe_secret_sid = ChatStore::sanitize_id(secret_session_id).empty() ? "ephemeral" : ChatStore::sanitize_id(secret_session_id);
+    fs::path out_dir_eff = secret_mode ? secret_session_dir(cfg_, safe_secret_sid) : fs::path(cfg_.media_out_dir);
+    { std::error_code mk_ec; fs::create_directories(out_dir_eff, mk_ec); }
+    const fs::path out_file = out_dir_eff / filename;
     std::string neg = negative_prompt.empty()
         ? "overexposed, static, blurred details, subtitles, watermark, low quality, deformed" : negative_prompt;
     if (!prompt_requests_human_subject(prompt)) neg += ", person, people, human, portrait, face, body";
@@ -1505,10 +1584,17 @@ std::string InferenceCoordinator::handle_video_generation(
         ? (((std::clamp(req_total_frames, 17, chunk_frames) - 1) / 4) * 4 + 1)
         : (num_chunks * chunk_frames);
 
-    const bool has_ffmpeg = command_exists("ffmpeg");
-    if (num_chunks > 1 && !has_ffmpeg) {
-        return make_error_json("Long chunked video generation (" + std::to_string(duration_sec) +
-                               "s, " + std::to_string(num_chunks) + " chunks) requires ffmpeg in PATH to stitch video chunks.", route);
+    std::string ff_err;
+    const std::string ffmpeg_exe = resolve_ffmpeg_executable(cfg_, false, ff_err);
+    if (num_chunks > 1 && ffmpeg_exe.empty()) {
+        std::ostringstream err_out;
+        err_out << R"({"ok":false,"missing_runtime":"ffmpeg","error":")"
+                << json::escape("Long chunked video generation (" + std::to_string(duration_sec) +
+                   "s, " + std::to_string(num_chunks) + " chunks) requires FFmpeg to stitch video chunks. "
+                   "Install Portable FFmpeg into LAIS or set its path in Settings.")
+                << R"(","selected_tier":")"
+                << json::escape(route.selected_tier) << R"("})";
+        return err_out.str();
     }
 
     auto run_video_chunk = [&](const fs::path& dest_file, int n_frames, int64_t chunk_seed,
@@ -1544,7 +1630,7 @@ std::string InferenceCoordinator::handle_video_generation(
                 log_warn("Video quality tier exceeded VRAM; retrying Eco on CUDA.");
                 lk.unlock();
                 return handle_video_generation(prompt, negative_prompt, width, height, frames, "eco", uncensored,
-                                               eff_seed, chat_id, attached_name, duration_sec);
+                                               eff_seed, chat_id, attached_name, duration_sec, secret_mode, secret_session_id);
             } else if (cfg_.vram_chunk_offload) {
                 log_warn("Eco video exceeded VRAM; retrying with CPU/VAE chunked offload.");
                 set_active_badge("Running video generator (VRAM Offload)");
@@ -1602,7 +1688,7 @@ std::string InferenceCoordinator::handle_video_generation(
             // Extract last frame for next chunk continuity
             if (ci + 1 < num_chunks && i2v_supported) {
                 fs::path frame_png = chunk_dir / ("last_" + std::to_string(ci) + ".png");
-                std::string ff_frame = "ffmpeg -y -sseof -0.1 -i " + shell_quote(cfile.string()) +
+                std::string ff_frame = shell_quote(ffmpeg_exe) + " -y -sseof -0.1 -i " + shell_quote(cfile.string()) +
                                        " -update 1 -frames:v 1 " + shell_quote(frame_png.string()) + null_all_redirect();
                 if (run_cmd(ff_frame, true) == 0 && fs::exists(frame_png, ec)) {
                     prev_last_frame = frame_png;
@@ -1621,11 +1707,11 @@ std::string InferenceCoordinator::handle_video_generation(
                 lst << "file '" << pstr << "'\n";
             }
             write_file_atomic(list_file, lst.str(), 0644);
-            std::string ff_concat = "ffmpeg -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
+            std::string ff_concat = shell_quote(ffmpeg_exe) + " -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
                                     " -c copy " + shell_quote(out_file.string()) + null_all_redirect();
             rc = run_cmd(ff_concat, true);
             if (rc != 0 || !fs::exists(out_file, ec) || fs::file_size(out_file, ec) == 0) {
-                std::string ff_reenc = "ffmpeg -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
+                std::string ff_reenc = shell_quote(ffmpeg_exe) + " -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
                                        " -c:v libvpx -b:v 2500k -an " + shell_quote(out_file.string()) + null_all_redirect();
                 rc = run_cmd(ff_reenc, true);
             }
@@ -1649,21 +1735,33 @@ std::string InferenceCoordinator::handle_video_generation(
                                "). Inspect " + cfg_.logs_dir + "/sd-video.log", route);
     }
 
-    std::string media_url = "/media/" + filename;
+    std::string media_url = secret_mode ? ("/media/secret/" + safe_secret_sid + "/" + filename) : ("/media/" + filename);
     std::string download_url = media_url + "?download=1";
     const int actual_sec = std::max(1, total_frames / std::max(1, fps));
-    std::string md = "Generated Video: " + filename + " (" + std::to_string(safe_w) + "x" +
-                     std::to_string(safe_h) + ", ~" + std::to_string(actual_sec) + "s / " +
-                     std::to_string(total_frames) + " frames, " + std::to_string(num_chunks) +
-                     " chunk" + (num_chunks > 1 ? "s" : "") + ", seed " + std::to_string(eff_seed) + ")";
+    std::string md = "Generated Video: " + filename + " (~" + std::to_string(actual_sec) + "s, " +
+                     std::to_string(safe_w) + "x" + std::to_string(safe_h) + ")";
+    std::ostringstream vid_details;
+    vid_details << "Prompt: " << prompt;
     if (was_translated) {
-        md += "\n[Auto-Translated English Prompt]: " + effective_prompt;
+        vid_details << "\nAuto-Translated English Prompt: " << effective_prompt;
     }
-    std::string saved_chat_id = ChatStore::append_exchange(
-        cfg_, chat_id, prompt, attached_name, md, "",
-        route.selected_tier, route.model_name, route.reason,
-        media_url, download_url, "video");
-    return make_media_json(md, media_url, download_url, filename, "video", saved_chat_id, route, mem_after);
+    if (!negative_prompt.empty()) {
+        vid_details << "\nNegative Prompt: " << negative_prompt;
+    }
+    vid_details << "\nResolution: " << safe_w << "x" << safe_h
+                << " • Duration: ~" << actual_sec << "s (" << total_frames << " frames, "
+                << num_chunks << " chunk" << (num_chunks > 1 ? "s" : "") << ")"
+                << " • Seed: " << eff_seed;
+    const std::string prompt_details = vid_details.str();
+    std::string saved_chat_id;
+    if (!secret_mode) {
+        saved_chat_id = ChatStore::append_exchange(
+            cfg_, chat_id, prompt, attached_name, md, prompt_details,
+            route.selected_tier, route.model_name, route.reason,
+            media_url, download_url, "video");
+        MemoryStore::record_interaction(cfg_, saved_chat_id, "video", prompt, md);
+    }
+    return make_media_json(md, media_url, download_url, filename, "video", saved_chat_id, route, mem_after, prompt_details);
 }
 
 std::string InferenceCoordinator::handle_music_generation(
@@ -1673,7 +1771,9 @@ std::string InferenceCoordinator::handle_music_generation(
     const std::string& tier_override,
     bool uncensored,
     const std::string& chat_id,
-    const std::string& attached_name) {
+    const std::string& attached_name,
+    bool secret_mode,
+    const std::string& secret_session_id) {
 
     ExecutionGuard lk(*this);
     touch_activity();
@@ -1762,11 +1862,14 @@ std::string InferenceCoordinator::handle_music_generation(
     int safe_sec = std::clamp(seconds, 15, 120);
     int64_t eff_seed = generate_random_seed();
     std::string stamp = std::to_string(std::time(nullptr)) + "_" + std::to_string(eff_seed);
-    fs::path req_base = fs::path(cfg_.media_out_dir) / ("ace_req_" + stamp);
+    const std::string safe_secret_sid = ChatStore::sanitize_id(secret_session_id).empty() ? "ephemeral" : ChatStore::sanitize_id(secret_session_id);
+    fs::path out_dir_eff = secret_mode ? secret_session_dir(cfg_, safe_secret_sid) : fs::path(cfg_.media_out_dir);
+    { std::error_code mk_ec; fs::create_directories(out_dir_eff, mk_ec); }
+    fs::path req_base = out_dir_eff / ("ace_req_" + stamp);
     fs::path req_json = req_base.string() + ".json";
     fs::path req_mid  = req_base.string() + "0.json";
     std::string filename = "ace_music_" + stamp + ".mp3";
-    fs::path out_mp3  = fs::path(cfg_.media_out_dir) / filename;
+    fs::path out_mp3  = out_dir_eff / filename;
     pending_output = out_mp3;
     temporary_files = {req_json, req_mid,
         fs::path(req_base.string() + "00.mp3"), fs::path(req_base.string() + "0.mp3"),
@@ -1891,7 +1994,7 @@ std::string InferenceCoordinator::handle_music_generation(
             cleanup.run();
             cleanup.run = {};
             lk.unlock();
-            return handle_music_generation(tags, lyrics, seconds, "eco", uncensored, chat_id, attached_name);
+            return handle_music_generation(tags, lyrics, seconds, "eco", uncensored, chat_id, attached_name, secret_mode, secret_session_id);
         }
         return make_error_json(ace_failure("music synthesis", rc, synth_log), route);
     }
@@ -1907,11 +2010,16 @@ std::string InferenceCoordinator::handle_music_generation(
         std::error_code file_ec;
         if (fs::is_regular_file(cand, file_ec) && fs::file_size(cand, file_ec) > 0 && !file_ec) {
             if (cand.extension() == ".wav") {
-                std::string ff = "ffmpeg -y -i " + shell_quote(cand.string()) +
+                std::string mff_err;
+                std::string mff_exe = resolve_ffmpeg_executable(cfg_, false, mff_err);
+                if (mff_exe.empty()) {
+                    return R"({"ok":false,"missing_runtime":"ffmpeg","error":"WAV to MP3 conversion requires FFmpeg. Install Portable FFmpeg into LAIS or set its path in Settings."})";
+                }
+                std::string ff = shell_quote(mff_exe) + " -y -i " + shell_quote(cand.string()) +
                                  " -codec:a libmp3lame -qscale:a 2 " +
-                                 shell_quote(out_mp3.string()) + " >/dev/null 2>&1";
-                if (run_cmd(ff) != 0)
-                    return make_error_json("ACE-Step WAV to MP3 conversion failed. Check that ffmpeg is installed.", route);
+                                 shell_quote(out_mp3.string()) + null_all_redirect();
+                if (run_cmd(ff, true) != 0)
+                    return make_error_json("ACE-Step WAV to MP3 conversion failed. Check FFmpeg in Settings.", route);
             } else if (cand != out_mp3) {
                 std::error_code ec;
                 fs::rename(cand, out_mp3, ec);
@@ -1937,15 +2045,26 @@ std::string InferenceCoordinator::handle_music_generation(
             "The synthesizer did not produce a nonempty audio file."), route);
     }
 
-    std::string media_url = "/media/" + filename;
+    std::string media_url = secret_mode ? ("/media/secret/" + safe_secret_sid + "/" + filename) : ("/media/" + filename);
     std::string download_url = media_url + "?download=1";
     std::string md = "Generated Music Audio: " + filename + " (" + std::to_string(safe_sec) + "s)";
-    std::string saved_chat_id = ChatStore::append_exchange(
-        cfg_, chat_id, tags, attached_name, md, "",
-        route.selected_tier, route.model_name, route.reason,
-        media_url, download_url, "audio");
+    std::ostringstream mus_details;
+    mus_details << "Style / Prompt: " << tags;
+    if (!lyrics.empty()) {
+        mus_details << "\nLyrics:\n" << lyrics;
+    }
+    mus_details << "\nDuration: " << safe_sec << "s • Seed: " << eff_seed;
+    const std::string prompt_details = mus_details.str();
+    std::string saved_chat_id;
+    if (!secret_mode) {
+        saved_chat_id = ChatStore::append_exchange(
+            cfg_, chat_id, tags, attached_name, md, prompt_details,
+            route.selected_tier, route.model_name, route.reason,
+            media_url, download_url, "audio");
+        MemoryStore::record_interaction(cfg_, saved_chat_id, "audio", tags, md);
+    }
     keep_output = true;
-    return make_media_json(md, media_url, download_url, filename, "audio", saved_chat_id, route, mem_after);
+    return make_media_json(md, media_url, download_url, filename, "audio", saved_chat_id, route, mem_after, prompt_details);
 }
 
 bool InferenceCoordinator::is_llama_process_alive_locked() {
@@ -2202,7 +2321,8 @@ std::string InferenceCoordinator::make_media_json(
     const std::string& kind,
     const std::string& chat_id,
     const RouteDecision& r,
-    const MemoryStats& after) {
+    const MemoryStats& after,
+    const std::string& thinking) {
     std::ostringstream o;
     o << "{"
       << "\"ok\":true,"
@@ -2211,7 +2331,7 @@ std::string InferenceCoordinator::make_media_json(
       << "\"media_url\":\"" << json::escape(url) << "\","
       << "\"download_url\":\"" << json::escape(download_url) << "\","
       << "\"download_filename\":\"" << json::escape(filename) << "\","
-      << "\"thinking\":\"\","
+      << "\"thinking\":\"" << json::escape(thinking) << "\","
       << "\"reply\":\"" << json::escape(md) << "\","
       << "\"selected_tier\":\"" << json::escape(r.selected_tier) << "\","
       << "\"selected_model\":\"" << json::escape(r.model_name) << "\","

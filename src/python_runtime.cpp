@@ -332,9 +332,9 @@ bool stage_and_extract_attachment(
     std::string safe_id = ChatStore::sanitize_id(chat_id);
     if (safe_id.empty()) safe_id = "default";
 
-    fs::path ws_dir      = fs::path(cfg.workspaces_dir) / safe_id;
-    fs::path uploads_dir = ws_dir / "uploads";
-    fs::path project_dir = ws_dir / "project";
+    fs::path ws_dir      = (fs::path(cfg.workspaces_dir) / safe_id).lexically_normal().make_preferred();
+    fs::path uploads_dir = (ws_dir / "uploads").lexically_normal().make_preferred();
+    fs::path project_dir = (ws_dir / "project").lexically_normal().make_preferred();
     std::error_code ec;
     fs::create_directories(uploads_dir, ec);
     fs::create_directories(project_dir, ec);
@@ -357,37 +357,58 @@ bool stage_and_extract_attachment(
     if (is_zip || is_tar) {
         std::string py_exe, ws_out, py_err;
         if (ensure_chat_venv(cfg, safe_id, py_exe, ws_out, py_err)) {
-            // Safe extraction via Python with path-traversal protection
-            fs::path helper = ws_dir / "_lais_extract.py";
+            // Streaming safe extraction via Python with CP949/UTF-8 & path-traversal protection
+            fs::path helper = (ws_dir / "_lais_extract.py").lexically_normal().make_preferred();
             std::string script =
-                "import os, sys, zipfile, tarfile\n"
+                "import os, sys, shutil, zipfile, tarfile\n"
                 "src, dst = sys.argv[1], sys.argv[2]\n"
                 "dst_abs = os.path.abspath(dst)\n"
                 "os.makedirs(dst_abs, exist_ok=True)\n"
+                "def decode_zip_name(info):\n"
+                "    name = info.filename\n"
+                "    if not (info.flag_bits & 0x800):\n"
+                "        try:\n"
+                "            raw = name.encode('cp437')\n"
+                "            for enc in ('utf-8', 'cp949', 'euc-kr'):\n"
+                "                try:\n"
+                "                    return raw.decode(enc)\n"
+                "                except Exception:\n"
+                "                    pass\n"
+                "        except Exception:\n"
+                "            pass\n"
+                "    return name\n"
                 "def safe_path(member_name):\n"
-                "    target = os.path.abspath(os.path.join(dst_abs, member_name))\n"
+                "    norm = member_name.replace('\\\\', '/').lstrip('/')\n"
+                "    if not norm or norm.startswith('__MACOSX/') or '/__MACOSX/' in norm:\n"
+                "        return None\n"
+                "    target = os.path.abspath(os.path.join(dst_abs, *norm.split('/')))\n"
                 "    if not (target == dst_abs or target.startswith(dst_abs + os.sep)):\n"
                 "        raise ValueError('Unsafe archive path: ' + member_name)\n"
                 "    return target\n"
+                "count = 0\n"
                 "if src.lower().endswith('.zip'):\n"
                 "    with zipfile.ZipFile(src, 'r') as zf:\n"
                 "        for m in zf.infolist():\n"
                 "            if m.is_dir(): continue\n"
-                "            t = safe_path(m.filename)\n"
+                "            t = safe_path(decode_zip_name(m))\n"
+                "            if not t: continue\n"
                 "            os.makedirs(os.path.dirname(t), exist_ok=True)\n"
                 "            with zf.open(m) as s, open(t, 'wb') as o:\n"
-                "                o.write(s.read())\n"
+                "                shutil.copyfileobj(s, o, 1048576)\n"
+                "            count += 1\n"
                 "else:\n"
                 "    with tarfile.open(src, 'r:*') as tf:\n"
                 "        for m in tf.getmembers():\n"
                 "            if not m.isfile(): continue\n"
                 "            t = safe_path(m.name)\n"
+                "            if not t: continue\n"
                 "            os.makedirs(os.path.dirname(t), exist_ok=True)\n"
                 "            f = tf.extractfile(m)\n"
                 "            if f is not None:\n"
                 "                with open(t, 'wb') as o:\n"
-                "                    o.write(f.read())\n"
-                "print('EXTRACTED_OK')\n";
+                "                    shutil.copyfileobj(f, o, 1048576)\n"
+                "                count += 1\n"
+                "print(f'EXTRACTED_OK {count}')\n";
             write_file_atomic(helper, script, 0644);
             std::string cmd = build_lais_python_env_prefix(cfg, ws_dir) +
                               shell_quote(py_exe) + " " + shell_quote(helper.string()) + " " +
@@ -400,10 +421,15 @@ bool stage_and_extract_attachment(
                 return false;
             }
         } else {
-            // Fallback to system tar/unzip if Python is unavailable
+            // Cross-platform fallback if Python is unavailable (Windows bsdtar handles both zip & tar)
+#ifdef _WIN32
+            std::string cmd = "tar -xf " + shell_quote(saved_path.string()) +
+                              " -C " + shell_quote(project_dir.string());
+#else
             std::string cmd = is_zip
                 ? ("unzip -o " + shell_quote(saved_path.string()) + " -d " + shell_quote(project_dir.string()))
                 : ("tar -xf " + shell_quote(saved_path.string()) + " -C " + shell_quote(project_dir.string()));
+#endif
             if (run_cmd(cmd, true) != 0) {
                 out_error = "Failed to extract archive (and Python unavailable): " + py_err;
                 return false;
@@ -818,6 +844,162 @@ bool clear_cache_data(const Config& cfg, double& out_freed_mb) {
     out_freed_mb = static_cast<double>(freed_bytes) / (1024.0 * 1024.0);
     purge_dram_and_pagecache(cfg.models_dir);
     return true;
+}
+
+namespace {
+
+std::string find_portable_ffmpeg_exe(const Config& cfg) {
+    std::error_code ec;
+    fs::path root(cfg.ffmpeg_dir);
+    if (!fs::exists(root, ec)) return {};
+#ifdef _WIN32
+    const std::string target_name = "ffmpeg.exe";
+#else
+    const std::string target_name = "ffmpeg";
+#endif
+    const std::vector<fs::path> fast_candidates = {
+        root / target_name,
+        root / "bin" / target_name
+    };
+    for (const auto& c : fast_candidates) {
+        if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
+            return c.lexically_normal().make_preferred().string();
+        }
+    }
+    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+         it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (ec || !it->is_regular_file(ec)) continue;
+        if (to_lower_ascii(it->path().filename().string()) == target_name) {
+            return it->path().lexically_normal().make_preferred().string();
+        }
+    }
+    return {};
+}
+
+std::string query_ffmpeg_version(const std::string& exe) {
+    if (exe.empty()) return {};
+    std::string out = capture_cmd(shell_quote(exe) + " -version 2>&1");
+    std::size_t nl = out.find('\n');
+    if (nl != std::string::npos) out.resize(nl);
+    out = trim_copy(out);
+    if (out.size() > 72) out.resize(72);
+    return out;
+}
+
+} // namespace
+
+FfmpegRuntimeStatus inspect_ffmpeg_runtime(const Config& cfg) {
+    FfmpegRuntimeStatus st;
+    st.ffmpeg_dir = cfg.ffmpeg_dir;
+    std::error_code ec;
+
+    if (!cfg.ffmpeg_executable.empty()) {
+        if (fs::exists(cfg.ffmpeg_executable, ec) && fs::is_regular_file(cfg.ffmpeg_executable, ec)) {
+            st.executable_path = fs::path(cfg.ffmpeg_executable).lexically_normal().make_preferred().string();
+            st.is_custom = true;
+            st.available = true;
+            st.version = query_ffmpeg_version(st.executable_path);
+            return st;
+        }
+        if (command_exists(cfg.ffmpeg_executable)) {
+            st.executable_path = cfg.ffmpeg_executable;
+            st.is_custom = true;
+            st.available = true;
+            st.version = query_ffmpeg_version(st.executable_path);
+            return st;
+        }
+    }
+
+    std::string portable = find_portable_ffmpeg_exe(cfg);
+    if (!portable.empty()) {
+        st.executable_path = portable;
+        st.is_portable = true;
+        st.available = true;
+        st.version = query_ffmpeg_version(portable);
+        return st;
+    }
+
+    if (command_exists("ffmpeg")) {
+        st.executable_path = "ffmpeg";
+        st.available = true;
+        st.version = query_ffmpeg_version("ffmpeg");
+    }
+    return st;
+}
+
+bool ensure_portable_ffmpeg(const Config& cfg, std::string& out_error) {
+    if (!find_portable_ffmpeg_exe(cfg).empty()) return true;
+
+    std::error_code ec;
+    fs::create_directories(cfg.ffmpeg_dir, ec);
+    fs::path tmp_dir = fs::path(cfg.cache_dir) / "tmp";
+    fs::create_directories(tmp_dir, ec);
+
+#ifdef _WIN32
+    std::string url = cfg.ffmpeg_portable_win_url;
+    if (url.empty()) {
+        url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+    }
+    fs::path archive = tmp_dir / "ffmpeg-portable.zip";
+#else
+    std::string url = cfg.ffmpeg_portable_linux_url;
+    if (url.empty()) {
+        url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz";
+    }
+    fs::path archive = tmp_dir / "ffmpeg-portable.tar.xz";
+#endif
+
+    log_info("Downloading portable FFmpeg into " + cfg.ffmpeg_dir + " ...");
+    if (!download_hf_asset(url, archive, "Portable FFmpeg Runtime", 0.08)) {
+        out_error = "Failed to download portable FFmpeg from " + url;
+        return false;
+    }
+
+    std::string extract_cmd = "tar -xf " + shell_quote(archive.string()) +
+                              " -C " + shell_quote(cfg.ffmpeg_dir);
+    int rc = run_cmd(extract_cmd, true);
+#ifdef _WIN32
+    if (rc != 0) {
+        std::string ps_cmd = "powershell -NoProfile -NonInteractive -Command \"Expand-Archive -Force -Path '" +
+                             archive.string() + "' -DestinationPath '" + cfg.ffmpeg_dir + "'\"";
+        rc = run_cmd(ps_cmd, true);
+    }
+#endif
+    fs::remove(archive, ec);
+    if (rc != 0) {
+        out_error = "Failed to extract portable FFmpeg archive (exit " + std::to_string(rc) + ").";
+        return false;
+    }
+
+    std::string installed = find_portable_ffmpeg_exe(cfg);
+    if (installed.empty()) {
+        out_error = "Portable FFmpeg archive extracted, but ffmpeg binary was not found in " + cfg.ffmpeg_dir;
+        return false;
+    }
+#ifndef _WIN32
+    ::chmod(installed.c_str(), 0755);
+#endif
+    log_ok("Portable FFmpeg ready at " + installed);
+    return true;
+}
+
+std::string resolve_ffmpeg_executable(const Config& cfg, bool auto_install, std::string& out_error) {
+    FfmpegRuntimeStatus st = inspect_ffmpeg_runtime(cfg);
+    if (st.available && !st.executable_path.empty()) {
+        return st.executable_path;
+    }
+    if (auto_install) {
+        std::string dl_err;
+        if (ensure_portable_ffmpeg(cfg, dl_err)) {
+            std::string portable = find_portable_ffmpeg_exe(cfg);
+            if (!portable.empty()) return portable;
+        } else {
+            out_error = dl_err;
+            return {};
+        }
+    }
+    out_error = "FFmpeg is not installed. Install Portable FFmpeg into LAIS or configure its path in Settings.";
+    return {};
 }
 
 } // namespace lais

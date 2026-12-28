@@ -133,9 +133,10 @@ void on_lais_uri_scheme(WebKitURISchemeRequest* request, gpointer user_data) {
     }
 
     if (rel.rfind("/media/", 0) == 0 && state) {
-        std::string fname = fs::path(rel.substr(7)).filename().string();
-        const std::string out_dir = state->dispatcher ? state->dispatcher->current_media_out_dir() : state->cfg.media_out_dir;
-        fs::path fpath = fs::path(out_dir) / fname;
+        fs::path fpath = state->dispatcher
+            ? state->dispatcher->resolve_media_path(rel.substr(7))
+            : (fs::path(state->cfg.media_out_dir) / fs::path(rel.substr(7)).filename());
+        std::string fname = fpath.filename().string();
         std::error_code ec;
         if (!fname.empty() && fs::exists(fpath, ec) && fs::is_regular_file(fpath, ec)) {
             GFile* file = g_file_new_for_path(fpath.c_str());

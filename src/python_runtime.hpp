@@ -92,4 +92,17 @@ bool clean_chat_venvs(
 CacheUsageInfo inspect_cache_usage(const Config& cfg);
 bool clear_cache_data(const Config& cfg, double& out_freed_mb);
 
+struct FfmpegRuntimeStatus {
+    bool available = false;
+    bool is_portable = false;
+    bool is_custom = false;
+    std::string executable_path;
+    std::string version;
+    std::string ffmpeg_dir;
+};
+
+FfmpegRuntimeStatus inspect_ffmpeg_runtime(const Config& cfg);
+bool ensure_portable_ffmpeg(const Config& cfg, std::string& out_error);
+std::string resolve_ffmpeg_executable(const Config& cfg, bool auto_install, std::string& out_error);
+
 } // namespace lais

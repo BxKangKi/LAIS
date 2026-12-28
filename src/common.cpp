@@ -299,6 +299,35 @@ int64_t generate_random_seed() {
     return dist(s_rng);
 }
 
+std::string base64_encode_bytes(std::string_view input) {
+    static constexpr char kTbl[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((input.size() + 2) / 3) * 4);
+    std::size_t i = 0;
+    while (i + 3 <= input.size()) {
+        uint32_t v = (static_cast<uint32_t>(static_cast<unsigned char>(input[i])) << 16) |
+                     (static_cast<uint32_t>(static_cast<unsigned char>(input[i + 1])) << 8) |
+                     static_cast<uint32_t>(static_cast<unsigned char>(input[i + 2]));
+        out.push_back(kTbl[(v >> 18) & 0x3F]);
+        out.push_back(kTbl[(v >> 12) & 0x3F]);
+        out.push_back(kTbl[(v >> 6) & 0x3F]);
+        out.push_back(kTbl[v & 0x3F]);
+        i += 3;
+    }
+    if (i < input.size()) {
+        uint32_t v = static_cast<uint32_t>(static_cast<unsigned char>(input[i])) << 16;
+        if (i + 1 < input.size()) {
+            v |= static_cast<uint32_t>(static_cast<unsigned char>(input[i + 1])) << 8;
+        }
+        out.push_back(kTbl[(v >> 18) & 0x3F]);
+        out.push_back(kTbl[(v >> 12) & 0x3F]);
+        out.push_back(i + 1 < input.size() ? kTbl[(v >> 6) & 0x3F] : '=');
+        out.push_back('=');
+    }
+    return out;
+}
+
 std::string base64_decode_bytes(std::string_view input) {
     // Strip optional data URI prefix (e.g. "data:application/zip;base64,...")
     std::size_t comma = input.find(',');
@@ -871,8 +900,10 @@ void Config::init_paths() {
     media_out_dir   = join_native(lais_dir, "outputs");
     logs_dir        = join_native(lais_dir, "logs");
     python_dir      = join_native(lais_dir, "python");
+    ffmpeg_dir      = join_native(lais_dir, "ffmpeg");
     venvs_dir       = join_native(lais_dir, "venvs");
     workspaces_dir  = join_native(lais_dir, "workspaces");
+    memory_dir      = join_native(lais_dir, "memory");
     vram_chunks_dir = join_native(cache_dir, "vram_chunks");
     config_file     = join_native(configs_dir, "settings.json");
     sources_file    = join_native(configs_dir, "sources.json");
@@ -893,6 +924,7 @@ void Config::apply_custom_paths() {
     media_out_dir   = norm(custom_media_out_dir, lais_dir, "outputs");
     venvs_dir       = norm(custom_venvs_dir, lais_dir, "venvs");
     workspaces_dir  = norm(custom_workspaces_dir, lais_dir, "workspaces");
+    memory_dir      = norm(custom_memory_dir, lais_dir, "memory");
     vram_chunks_dir = (fs::path(cache_dir) / "vram_chunks").lexically_normal().make_preferred().string();
     history_file    = (fs::path(cache_dir) / "history.log").lexically_normal().make_preferred().string();
 }
@@ -918,8 +950,10 @@ void Config::ensure_directories() const {
     fs::create_directories(media_out_dir, ec);
     fs::create_directories(logs_dir, ec);
     fs::create_directories(python_dir, ec);
+    fs::create_directories(ffmpeg_dir, ec);
     fs::create_directories(venvs_dir, ec);
     fs::create_directories(workspaces_dir, ec);
+    fs::create_directories(memory_dir, ec);
 
     set_env_var("XDG_CACHE_HOME", cache_dir.c_str());
     set_env_var("HF_HOME", (cache_dir + "/hf").c_str());
@@ -1027,12 +1061,14 @@ bool Config::load_settings_json() {
     rag_search_url         = j.get_string("rag_search_url", rag_search_url);
     http_user_agent        = j.get_string("http_user_agent", http_user_agent);
     python_executable      = trim_copy(j.get_string("python_executable", python_executable));
+    ffmpeg_executable      = trim_copy(j.get_string("ffmpeg_executable", ffmpeg_executable));
     custom_models_dir      = trim_copy(j.get_string("custom_models_dir", custom_models_dir));
     custom_chats_dir       = trim_copy(j.get_string("custom_chats_dir", custom_chats_dir));
     custom_media_out_dir   = trim_copy(j.get_string("custom_media_out_dir", custom_media_out_dir));
     custom_cache_dir       = trim_copy(j.get_string("custom_cache_dir", custom_cache_dir));
     custom_venvs_dir       = trim_copy(j.get_string("custom_venvs_dir", custom_venvs_dir));
     custom_workspaces_dir  = trim_copy(j.get_string("custom_workspaces_dir", custom_workspaces_dir));
+    custom_memory_dir      = trim_copy(j.get_string("custom_memory_dir", custom_memory_dir));
     hf_token               = trim_copy(j.get_string("hf_token", hf_token));
     apply_custom_paths();
     ensure_directories();
@@ -1058,6 +1094,8 @@ bool Config::load_sources_json() {
     miniforge_linux_x86_64_url = j.get_string("miniforge_linux_x86_64_url", miniforge_linux_x86_64_url);
     python_portable_win_url    = j.get_string("python_portable_win_url", python_portable_win_url);
     python_portable_linux_url  = j.get_string("python_portable_linux_url", python_portable_linux_url);
+    ffmpeg_portable_win_url    = j.get_string("ffmpeg_portable_win_url", ffmpeg_portable_win_url);
+    ffmpeg_portable_linux_url  = j.get_string("ffmpeg_portable_linux_url", ffmpeg_portable_linux_url);
     return true;
 }
 
@@ -1186,12 +1224,14 @@ bool Config::save_config_file() const {
       << "  \"rag_search_url\": \"" << json::escape(rag_search_url) << "\",\n"
       << "  \"http_user_agent\": \"" << json::escape(http_user_agent) << "\",\n"
       << "  \"python_executable\": \"" << json::escape(python_executable) << "\",\n"
+      << "  \"ffmpeg_executable\": \"" << json::escape(ffmpeg_executable) << "\",\n"
       << "  \"custom_models_dir\": \"" << json::escape(custom_models_dir) << "\",\n"
       << "  \"custom_chats_dir\": \"" << json::escape(custom_chats_dir) << "\",\n"
       << "  \"custom_media_out_dir\": \"" << json::escape(custom_media_out_dir) << "\",\n"
       << "  \"custom_cache_dir\": \"" << json::escape(custom_cache_dir) << "\",\n"
       << "  \"custom_venvs_dir\": \"" << json::escape(custom_venvs_dir) << "\",\n"
       << "  \"custom_workspaces_dir\": \"" << json::escape(custom_workspaces_dir) << "\",\n"
+      << "  \"custom_memory_dir\": \"" << json::escape(custom_memory_dir) << "\",\n"
       << "  \"hf_token\": \"" << json::escape(hf_token) << "\"\n"
       << "}\n";
     return write_file_atomic(config_file, o.str(), 0644);
@@ -1333,6 +1373,39 @@ std::string ChatStore::derive_title(std::string_view prompt) {
         t = t.substr(0, cut) + "...";
     }
     return t;
+}
+
+std::string ChatStore::create_session_json(const Config& cfg, std::string_view title_hint) {
+    std::error_code ec;
+    fs::create_directories(cfg.chats_dir, ec);
+    const std::string id = generate_chat_id();
+    const std::string now_str = current_timestamp_iso();
+    const std::string title = derive_title(title_hint);
+    const fs::path p = fs::path(cfg.chats_dir) / (id + ".json");
+
+    std::ostringstream file_out;
+    file_out << "{\n"
+             << "  \"ok\": true,\n"
+             << "  \"id\": \"" << json::escape(id) << "\",\n"
+             << "  \"parent_chat_id\": \"\",\n"
+             << "  \"title\": \"" << json::escape(title) << "\",\n"
+             << "  \"created_at\": \"" << json::escape(now_str) << "\",\n"
+             << "  \"updated_at\": \"" << json::escape(now_str) << "\",\n"
+             << "  \"messages\": []\n"
+             << "}\n";
+    if (!write_file_atomic(p, file_out.str(), 0644)) {
+        return "{\"ok\":false,\"error\":\"Failed to create chat session file\"}";
+    }
+    std::ostringstream resp;
+    resp << "{"
+         << "\"ok\":true,"
+         << "\"id\":\"" << json::escape(id) << "\","
+         << "\"title\":\"" << json::escape(title) << "\","
+         << "\"created_at\":\"" << json::escape(now_str) << "\","
+         << "\"updated_at\":\"" << json::escape(now_str) << "\","
+         << "\"message_count\":0"
+         << "}";
+    return resp.str();
 }
 
 std::string ChatStore::list_sessions_json(const Config& cfg) {
@@ -1553,7 +1626,9 @@ std::string ChatStore::append_exchange(
             parent_id  = existing.get_string("parent_chat_id", "");
             created_at = existing.get_string("created_at", now_str);
             if (const json::Value* arr = existing.get("messages"); arr && arr->is_array()) {
-                for (const auto& m : std::get<json::Array>(arr->v)) {
+                const auto& existing_arr = std::get<json::Array>(arr->v);
+                raw_msgs.reserve(existing_arr.size() + 2);
+                for (const auto& m : existing_arr) {
                     if (!m.is_object()) continue;
                     raw_msgs.push_back(serialize_msg_object(m));
                 }
@@ -1573,7 +1648,7 @@ std::string ChatStore::append_exchange(
           << "\"routing_reason\":\"\","
           << "\"media_url\":\"\","
           << "\"download_url\":\"\","
-          << "\"kind\":\"\","
+          << "\"kind\":\"" << json::escape(kind) << "\","
           << "\"timestamp\":\"" << json::escape(now_str) << "\""
           << "}";
         raw_msgs.push_back(u.str());
@@ -1612,6 +1687,307 @@ std::string ChatStore::append_exchange(
     write_file_atomic(p, out.str(), 0644);
     if (generation) generation->finished.store(true);
     return id;
+}
+
+
+// ==============================================================================
+// Persistent User Memory & Fine-Tuning Dataset Store (LAIS/memory)
+// ==============================================================================
+namespace {
+
+std::mutex& memory_store_mutex() {
+    static std::mutex mu;
+    return mu;
+}
+
+fs::path profile_memory_path(const Config& cfg) {
+    return fs::path(cfg.memory_dir) / "profile_memory.json";
+}
+
+fs::path finetune_dataset_path(const Config& cfg) {
+    return fs::path(cfg.memory_dir) / "finetune_dataset.jsonl";
+}
+
+struct MemoryEntry {
+    std::string id;
+    std::string created_at;
+    std::string category;
+    std::string text;
+};
+
+std::vector<MemoryEntry> load_memory_entries_locked(const Config& cfg) {
+    std::vector<MemoryEntry> out;
+    fs::path p = profile_memory_path(cfg);
+    std::error_code ec;
+    if (!fs::exists(p, ec)) return out;
+    json::Value j = json::parse(read_file_bytes(p));
+    if (!j.is_object()) return out;
+    if (const json::Value* arr = j.get("memories"); arr && arr->is_array()) {
+        const auto& vec = std::get<json::Array>(arr->v);
+        out.reserve(vec.size());
+        for (const auto& item : vec) {
+            if (!item.is_object()) continue;
+            std::string txt = trim_copy(item.get_string("text", ""));
+            if (txt.empty()) continue;
+            MemoryEntry e;
+            e.id         = item.get_string("id", "");
+            e.created_at = item.get_string("created_at", "");
+            e.category   = item.get_string("category", "fact");
+            e.text       = std::move(txt);
+            out.push_back(std::move(e));
+        }
+    }
+    return out;
+}
+
+bool save_memory_entries_locked(const Config& cfg, const std::vector<MemoryEntry>& entries) {
+    std::error_code ec;
+    fs::create_directories(cfg.memory_dir, ec);
+    std::ostringstream o;
+    o << "{\n"
+      << "  \"version\": 1,\n"
+      << "  \"updated_at\": \"" << json::escape(current_timestamp_iso()) << "\",\n"
+      << "  \"memories\": [\n";
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        o << "    {\"id\":\"" << json::escape(e.id) << "\","
+          << "\"created_at\":\"" << json::escape(e.created_at) << "\","
+          << "\"category\":\"" << json::escape(e.category) << "\","
+          << "\"text\":\"" << json::escape(e.text) << "\"}"
+          << (i + 1 < entries.size() ? "," : "") << "\n";
+    }
+    o << "  ]\n}\n";
+    return write_file_atomic(profile_memory_path(cfg), o.str(), 0644);
+}
+
+std::string generate_memory_id() {
+    static std::atomic<uint64_t> seq{1};
+    return "mem_" + std::to_string(std::time(nullptr)) + "_" +
+           std::to_string(seq.fetch_add(1, std::memory_order_relaxed));
+}
+
+bool extract_memorable_fact(std::string_view prompt, std::string& out_fact, std::string& out_cat) {
+    std::string trimmed = trim_copy(prompt);
+    if (trimmed.size() < 4 || trimmed.size() > 600) return false;
+    std::string lower = to_lower_ascii(trimmed);
+
+    const char* pref_cues[] = {
+        "기억해", "기억 해", "앞으로", "항상 ", "선호", "말투로", "반말로", "존댓말로",
+        "remember ", "always ", "i prefer", "please use ", "from now on", "call me "
+    };
+    for (const char* cue : pref_cues) {
+        if (lower.find(cue) != std::string::npos || trimmed.find(cue) != std::string::npos) {
+            out_cat = "preference";
+            out_fact = trimmed;
+            if (out_fact.size() > 260) {
+                std::size_t cut = 260;
+                while (cut > 0 && (static_cast<unsigned char>(out_fact[cut]) & 0xC0) == 0x80) --cut;
+                out_fact = out_fact.substr(0, cut) + "...";
+            }
+            return true;
+        }
+    }
+
+    const char* fact_cues[] = {
+        "내 이름", "제 이름", "나는 ", "저는 ", "우리 프로젝트", "내 프로젝트", "내가 쓰는", "내가 사용",
+        "my name is", "i am ", "i'm ", "i work ", "my project", "i use "
+    };
+    for (const char* cue : fact_cues) {
+        if (lower.find(cue) != std::string::npos || trimmed.find(cue) != std::string::npos) {
+            out_cat = "fact";
+            out_fact = trimmed;
+            if (out_fact.size() > 260) {
+                std::size_t cut = 260;
+                while (cut > 0 && (static_cast<unsigned char>(out_fact[cut]) & 0xC0) == 0x80) --cut;
+                out_fact = out_fact.substr(0, cut) + "...";
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+std::string MemoryStore::build_prompt_context(const Config& cfg, std::size_t max_chars) {
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    auto entries = load_memory_entries_locked(cfg);
+    if (entries.empty()) return {};
+    std::ostringstream o;
+    o << "\n\n[Persistent User Memory (LAIS/memory - Base model weights untouched)]\n"
+      << "Use these remembered user preferences and facts naturally when relevant:\n";
+    std::size_t used = 0;
+    for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+        std::string line = "- [" + it->category + "] " + it->text + "\n";
+        if (used + line.size() > max_chars) break;
+        o << line;
+        used += line.size();
+    }
+    return used > 0 ? o.str() : std::string{};
+}
+
+void MemoryStore::record_interaction(
+    const Config& cfg,
+    std::string_view chat_id,
+    std::string_view modality,
+    std::string_view user_prompt,
+    std::string_view assistant_reply) {
+    std::string up = trim_copy(user_prompt);
+    std::string ar = trim_copy(assistant_reply);
+    if (up.empty() || ar.empty()) return;
+
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    std::error_code ec;
+    fs::create_directories(cfg.memory_dir, ec);
+
+    // 1. Append LoRA/QLoRA fine-tuning JSONL sample (never modifies original base model weights)
+    {
+        fs::path ds = finetune_dataset_path(cfg);
+        std::ofstream ofs(ds, std::ios::binary | std::ios::app);
+        if (ofs) {
+            std::string up_cap = up.size() > 8000 ? up.substr(0, 8000) : up;
+            std::string ar_cap = ar.size() > 8000 ? ar.substr(0, 8000) : ar;
+            ofs << "{"
+                << "\"timestamp\":\"" << json::escape(current_timestamp_iso()) << "\","
+                << "\"chat_id\":\"" << json::escape(chat_id) << "\","
+                << "\"modality\":\"" << json::escape(modality) << "\","
+                << "\"messages\":["
+                << "{\"role\":\"user\",\"content\":\"" << json::escape(up_cap) << "\"},"
+                << "{\"role\":\"assistant\",\"content\":\"" << json::escape(ar_cap) << "\"}"
+                << "]}\n";
+        }
+    }
+
+    // 2. Extract durable user preference / fact into profile_memory.json (bounded to 64 items)
+    std::string fact, cat;
+    if (extract_memorable_fact(up, fact, cat)) {
+        auto entries = load_memory_entries_locked(cfg);
+        const std::string fact_low = to_lower_ascii(fact);
+        bool dup = false;
+        for (const auto& e : entries) {
+            if (to_lower_ascii(e.text) == fact_low) { dup = true; break; }
+        }
+        if (!dup) {
+            entries.push_back(MemoryEntry{generate_memory_id(), current_timestamp_iso(), cat, fact});
+            if (entries.size() > 64) {
+                entries.erase(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(entries.size() - 64));
+            }
+            save_memory_entries_locked(cfg, entries);
+        }
+    }
+}
+
+bool MemoryStore::add_manual_memory(const Config& cfg, std::string_view text, std::string_view category) {
+    std::string cleaned = trim_copy(text);
+    if (cleaned.empty()) return false;
+    if (cleaned.size() > 400) {
+        std::size_t cut = 400;
+        while (cut > 0 && (static_cast<unsigned char>(cleaned[cut]) & 0xC0) == 0x80) --cut;
+        cleaned = cleaned.substr(0, cut);
+    }
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    auto entries = load_memory_entries_locked(cfg);
+    entries.push_back(MemoryEntry{
+        generate_memory_id(),
+        current_timestamp_iso(),
+        category.empty() ? "user" : std::string(category),
+        std::move(cleaned)
+    });
+    if (entries.size() > 64) {
+        entries.erase(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(entries.size() - 64));
+    }
+    return save_memory_entries_locked(cfg, entries);
+}
+
+bool MemoryStore::delete_memory(const Config& cfg, std::string_view mem_id) {
+    if (mem_id.empty()) return false;
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    auto entries = load_memory_entries_locked(cfg);
+    const std::size_t before = entries.size();
+    entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const MemoryEntry& e) {
+        return e.id == mem_id;
+    }), entries.end());
+    if (entries.size() == before) return false;
+    return save_memory_entries_locked(cfg, entries);
+}
+
+bool MemoryStore::clear_memory(const Config& cfg, bool clear_profile, bool clear_finetune_dataset) {
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    std::error_code ec;
+    if (clear_profile) {
+        fs::remove(profile_memory_path(cfg), ec);
+    }
+    if (clear_finetune_dataset) {
+        fs::remove(finetune_dataset_path(cfg), ec);
+    }
+    return true;
+}
+
+std::string MemoryStore::status_json(const Config& cfg) {
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    auto entries = load_memory_entries_locked(cfg);
+    std::error_code ec;
+    fs::path ds = finetune_dataset_path(cfg);
+    std::uintmax_t ds_bytes = 0;
+    std::size_t ds_lines = 0;
+    if (fs::exists(ds, ec) && fs::is_regular_file(ds, ec)) {
+        ds_bytes = fs::file_size(ds, ec);
+        std::ifstream ifs(ds, std::ios::binary);
+        std::string line;
+        while (std::getline(ifs, line)) {
+            if (!line.empty()) ++ds_lines;
+        }
+    }
+    fs::path prof = profile_memory_path(cfg);
+    std::uintmax_t prof_bytes = (fs::exists(prof, ec) && fs::is_regular_file(prof, ec)) ? fs::file_size(prof, ec) : 0;
+
+    std::ostringstream o;
+    o << std::fixed << std::setprecision(2);
+    o << "{"
+      << "\"ok\":true,"
+      << "\"memory_dir\":\"" << json::escape(cfg.memory_dir) << "\","
+      << "\"memory_count\":" << entries.size() << ","
+      << "\"dataset_turns\":" << ds_lines << ","
+      << "\"dataset_kb\":" << (static_cast<double>(ds_bytes) / 1024.0) << ","
+      << "\"total_kb\":" << (static_cast<double>(ds_bytes + prof_bytes) / 1024.0) << ","
+      << "\"memories\":[";
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[entries.size() - 1 - i];
+        if (i > 0) o << ",";
+        o << "{"
+          << "\"id\":\"" << json::escape(e.id) << "\","
+          << "\"created_at\":\"" << json::escape(e.created_at) << "\","
+          << "\"category\":\"" << json::escape(e.category) << "\","
+          << "\"text\":\"" << json::escape(e.text) << "\""
+          << "}";
+    }
+    o << "]}";
+    return o.str();
+}
+
+fs::path secret_session_dir(const Config& cfg, std::string_view session_id) {
+    std::string sid = ChatStore::sanitize_id(session_id);
+    if (sid.empty()) sid = "ephemeral";
+    return fs::path(cfg.cache_dir) / "secret" / sid;
+}
+
+bool purge_secret_session(const Config& cfg, std::string_view session_id) {
+    std::string sid = ChatStore::sanitize_id(session_id);
+    if (sid.empty()) return false;
+    std::error_code ec;
+    fs::path p = fs::path(cfg.cache_dir) / "secret" / sid;
+    if (fs::exists(p, ec)) {
+        fs::remove_all(p, ec);
+    }
+    return !ec;
+}
+
+void purge_all_secret_sessions(const Config& cfg) {
+    std::error_code ec;
+    fs::path root = fs::path(cfg.cache_dir) / "secret";
+    if (fs::exists(root, ec)) {
+        fs::remove_all(root, ec);
+    }
 }
 
 } // namespace lais

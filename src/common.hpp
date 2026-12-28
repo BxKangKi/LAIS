@@ -106,6 +106,7 @@ std::string current_timestamp_iso();
 bool contains_non_ascii(std::string_view sv);
 bool contains_explicit_nsfw_intent(std::string_view sv);
 int64_t generate_random_seed();
+std::string base64_encode_bytes(std::string_view input);
 std::string base64_decode_bytes(std::string_view input);
 
 // Cancellation belongs to one HTTP request, including its queued work and children.
@@ -206,9 +207,11 @@ struct Config {
     std::string cache_dir;       // <lais_dir>/cache (customizable)
     std::string media_out_dir;   // <lais_dir>/outputs (customizable)
     std::string logs_dir;        // <lais_dir>/logs
-    std::string python_dir;      // <lais_dir>/python (portable Python runtime)
+    std::string python_dir;
+    std::string ffmpeg_dir;      // <lais_dir>/python (portable Python runtime)
     std::string venvs_dir;       // <lais_dir>/venvs (per-chat venvs, customizable)
     std::string workspaces_dir;  // <lais_dir>/workspaces (per-chat workspaces, customizable)
+    std::string memory_dir;      // <lais_dir>/memory (user memory & fine-tuning dataset, customizable)
     std::string vram_chunks_dir; // <cache_dir>/vram_chunks
     std::string config_file;     // <lais_dir>/configs/settings.json
     std::string sources_file;    // <lais_dir>/configs/sources.json
@@ -218,12 +221,14 @@ struct Config {
 
     // User-customizable path overrides (empty = default inside lais_dir)
     std::string python_executable;
+    std::string ffmpeg_executable;
     std::string custom_models_dir;
     std::string custom_chats_dir;
     std::string custom_media_out_dir;
     std::string custom_cache_dir;
     std::string custom_venvs_dir;
     std::string custom_workspaces_dir;
+    std::string custom_memory_dir;
     std::string hf_token;
 
     int         llama_port         = 18080;
@@ -255,6 +260,8 @@ struct Config {
     std::string miniforge_linux_x86_64_url;
     std::string python_portable_win_url;
     std::string python_portable_linux_url;
+    std::string ffmpeg_portable_win_url;
+    std::string ffmpeg_portable_linux_url;
 
     std::map<std::string, std::string> roles;
     std::vector<ModelAsset>            models;
@@ -296,6 +303,7 @@ public:
     static std::string sanitize_id(std::string_view raw);
     static std::string generate_chat_id();
     static std::string derive_title(std::string_view prompt);
+    static std::string create_session_json(const Config& cfg, std::string_view title_hint);
     static std::string list_sessions_json(const Config& cfg);
     static std::string load_session_json(const Config& cfg, std::string_view raw_id);
     static std::vector<ChatTurn> load_recent_turns(const Config& cfg, std::string_view raw_id, std::size_t max_turns = 10);
@@ -319,6 +327,33 @@ public:
         std::string_view download_url,
         std::string_view kind);
 };
+
+// ------------------------------------------------------------------------------
+// Persistent User Memory & Fine-Tuning Dataset Store (LAIS/memory)
+// Never touches base model weights; stores profile_memory.json & finetune_dataset.jsonl
+// ------------------------------------------------------------------------------
+class MemoryStore {
+public:
+    static std::string build_prompt_context(const Config& cfg, std::size_t max_chars = 2400);
+    static void record_interaction(
+        const Config& cfg,
+        std::string_view chat_id,
+        std::string_view modality,
+        std::string_view user_prompt,
+        std::string_view assistant_reply);
+    static bool add_manual_memory(
+        const Config& cfg,
+        std::string_view text,
+        std::string_view category = "user");
+    static bool delete_memory(const Config& cfg, std::string_view mem_id);
+    static bool clear_memory(const Config& cfg, bool clear_profile, bool clear_finetune_dataset);
+    static std::string status_json(const Config& cfg);
+};
+
+// Ephemeral Secret Mode storage helpers (strictly isolated under cache/secret and purged on exit)
+fs::path secret_session_dir(const Config& cfg, std::string_view session_id);
+bool purge_secret_session(const Config& cfg, std::string_view session_id);
+void purge_all_secret_sessions(const Config& cfg);
 
 // ------------------------------------------------------------------------------
 // Telemetry & Memory Reclamation Declarations
@@ -405,7 +440,10 @@ public:
         const std::string& chat_id = "",
         const std::string& attached_name = "",
         bool python_exec_on = false,
-        const std::string& file_base64 = "");
+        const std::string& file_base64 = "",
+        bool secret_mode = false,
+        const std::string& secret_session_id = "",
+        const std::vector<ChatTurn>& ephemeral_history = {});
 
     std::string handle_image_generation(
         const std::string& prompt,
@@ -416,7 +454,9 @@ public:
         bool uncensored = false,
         int64_t seed = -1,
         const std::string& chat_id = "",
-        const std::string& attached_name = "");
+        const std::string& attached_name = "",
+        bool secret_mode = false,
+        const std::string& secret_session_id = "");
 
     std::string handle_video_generation(
         const std::string& prompt,
@@ -429,7 +469,9 @@ public:
         int64_t seed = -1,
         const std::string& chat_id = "",
         const std::string& attached_name = "",
-        int duration_sec = 0);
+        int duration_sec = 0,
+        bool secret_mode = false,
+        const std::string& secret_session_id = "");
 
     std::string handle_music_generation(
         const std::string& tags,
@@ -438,7 +480,9 @@ public:
         const std::string& tier_override,
         bool uncensored = false,
         const std::string& chat_id = "",
-        const std::string& attached_name = "");
+        const std::string& attached_name = "",
+        bool secret_mode = false,
+        const std::string& secret_session_id = "");
 
 private:
     class ExecutionGuard;
@@ -493,7 +537,8 @@ private:
         const std::string& kind,
         const std::string& chat_id,
         const RouteDecision& r,
-        const MemoryStats& after);
+        const MemoryStats& after,
+        const std::string& thinking = "");
 };
 
 } // namespace lais

@@ -25,6 +25,7 @@ public:
     BridgeResponse dispatch(std::string_view method, std::string_view raw_path, std::string_view body);
     std::string dispatch_envelope_json(std::string_view envelope_json);
     std::string current_media_out_dir() const;
+    fs::path resolve_media_path(std::string_view rel_media_subpath) const;
 
     static std::string mime_for_filename(std::string_view fname);
 

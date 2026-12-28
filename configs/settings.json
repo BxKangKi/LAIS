@@ -25,5 +25,7 @@
   "custom_cache_dir": "",
   "custom_venvs_dir": "",
   "custom_workspaces_dir": "",
-  "hf_token": ""
+  "hf_token": "",
+  "ffmpeg_executable": "",
+  "custom_memory_dir": ""
 }
