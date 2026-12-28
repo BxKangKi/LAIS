@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #include "common.hpp"
+#include "default_configs.hpp"
 #ifndef _WIN32
 #include <cerrno>
 #include <spawn.h>
@@ -889,9 +890,11 @@ void Config::init_paths() {
     auto join_native = [](const std::string& base, const char* child) {
         return (fs::path(base) / child).lexically_normal().make_preferred().string();
     };
+    app_dir         = fs::path(app_dir.empty() ? "." : app_dir).lexically_normal().make_preferred().string();
     lais_dir        = fs::path(lais_dir).lexically_normal().make_preferred().string();
     cache_dir       = join_native(lais_dir, "cache");
-    bin_dir         = join_native(cache_dir, "bin");
+    bin_dir         = join_native(app_dir, "bin");
+    lang_dir        = join_native(app_dir, "lang");
     engines_dir     = join_native(cache_dir, "engines");
     data_dir        = join_native(cache_dir, "data");
     configs_dir     = join_native(lais_dir, "configs");
@@ -933,7 +936,6 @@ void Config::ensure_directories() const {
     std::error_code ec;
     fs::create_directories(lais_dir, ec);
     fs::create_directories(cache_dir, ec);
-    fs::create_directories(bin_dir, ec);
     fs::create_directories(configs_dir, ec);
     fs::create_directories(chats_dir, ec);
     fs::create_directories(models_dir, ec);
@@ -1001,37 +1003,59 @@ static void sync_dual_media_models_catalog(const fs::path& seed_path, const fs::
 void Config::sync_seed_configs(const char* argv0) const {
     ensure_directories();
     std::error_code ec;
-    std::vector<fs::path> search_roots = { fs::current_path(ec) };
+    std::vector<fs::path> search_roots;
     fs::path self_exe = get_self_exe_path(argv0);
     if (!self_exe.empty()) {
         search_roots.push_back(self_exe.parent_path());
         search_roots.push_back(self_exe.parent_path().parent_path());
     }
+    search_roots.push_back(fs::current_path(ec));
     search_roots.push_back(fs::path(bin_dir));
 
-    for (const char* fname : {"settings.json", "sources.json", "models.json", "en-us.lang", "ko-kr.lang"}) {
+    auto embedded_seed_for = [](std::string_view fname) -> const std::string* {
+        if (fname == "settings.json") return &default_settings_json_seed();
+        if (fname == "sources.json")  return &default_sources_json_seed();
+        if (fname == "models.json")   return &default_models_json_seed();
+        return nullptr;
+    };
+
+    for (const char* fname : {"settings.json", "sources.json", "models.json"}) {
         fs::path dst = fs::path(configs_dir) / fname;
         if (fs::exists(dst, ec) && fs::file_size(dst, ec) > 10) {
             if (std::string_view(fname) == "models.json") {
+                bool synced = false;
                 for (const auto& root : search_roots) {
                     fs::path src = root / "configs" / fname;
                     if (fs::exists(src, ec) && fs::file_size(src, ec) > 10 && !fs::equivalent(src, dst, ec)) {
                         sync_dual_media_models_catalog(src, dst);
+                        synced = true;
                         break;
                     }
+                }
+                if (!synced) {
+                    fs::path tmp_seed = fs::path(cache_dir) / "tmp" / "embedded_models_seed.json";
+                    write_file_atomic(tmp_seed, default_models_json_seed(), 0644);
+                    sync_dual_media_models_catalog(tmp_seed, dst);
+                    fs::remove(tmp_seed, ec);
                 }
             }
             continue;
         }
+        bool copied = false;
         for (const auto& root : search_roots) {
             fs::path src = root / "configs" / fname;
             if (fs::exists(src, ec) && fs::file_size(src, ec) > 10 && !fs::equivalent(src, dst, ec)) {
                 fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
-                break;
+                copied = !ec;
+                if (copied) break;
+            }
+        }
+        if (!copied) {
+            if (const std::string* seed = embedded_seed_for(fname)) {
+                write_file_atomic(dst, *seed, 0644);
             }
         }
     }
-
 }
 
 bool Config::load_settings_json() {
@@ -1271,36 +1295,48 @@ std::vector<std::string> Config::load_command_history_lines() const {
 
 Config Config::from_env(const char* argv0) {
     Config c;
-    const char* h = std::getenv("HOME");
 #ifdef _WIN32
-    if (!h || !*h) h = std::getenv("USERPROFILE");
-    c.home_dir = (h && *h) ? h : "C:\\Temp";
+    const char* up = std::getenv("USERPROFILE");
+    if (up && *up) {
+        c.home_dir = up;
+    } else {
+        const char* hd = std::getenv("HOMEDRIVE");
+        const char* hp = std::getenv("HOMEPATH");
+        if (hd && *hd && hp && *hp) {
+            c.home_dir = std::string(hd) + std::string(hp);
+        } else if (const char* h = std::getenv("HOME"); h && *h) {
+            c.home_dir = h;
+        } else {
+            c.home_dir = "C:\\Temp";
+        }
+    }
 #else
+    const char* h = std::getenv("HOME");
     c.home_dir = (h && *h) ? h : "/tmp";
 #endif
     if (const char* ch = std::getenv("CUDA_HOME")) {
         if (*ch) c.cuda_home = ch;
     }
+
+    // Application root (where LAIS(.exe), bin/, and lang/ live)
+    {
+        fs::path self_exe = get_self_exe_path(argv0);
+        std::error_code ec;
+        if (!self_exe.empty() && self_exe.has_parent_path()) {
+            c.app_dir = self_exe.parent_path().lexically_normal().make_preferred().string();
+        } else {
+            fs::path cwd = fs::current_path(ec);
+            c.app_dir = (!ec ? cwd : fs::path(".")).lexically_normal().make_preferred().string();
+        }
+    }
+
+    // User data root: defaults to <OS User Home>/LAIS (overridable via LAIS_HOME / LAIS_DIR)
     if (const char* root = std::getenv("LAIS_HOME")) {
         if (*root) c.lais_dir = root;
     } else if (const char* root_dir = std::getenv("LAIS_DIR")) {
         if (*root_dir) c.lais_dir = root_dir;
     } else {
-        fs::path self_exe = get_self_exe_path(argv0);
-        if (!self_exe.empty() && self_exe.has_parent_path()) {
-            fs::path exe_dir = self_exe.parent_path();
-            if (to_lower_ascii(exe_dir.filename().string()) == "bin" &&
-                exe_dir.has_parent_path() &&
-                to_lower_ascii(exe_dir.parent_path().filename().string()) == "lais") {
-                c.lais_dir = exe_dir.parent_path().string();
-            } else {
-                c.lais_dir = (exe_dir / "LAIS").string();
-            }
-        } else {
-            std::error_code ec;
-            fs::path cwd = fs::current_path(ec);
-            c.lais_dir = (!ec ? (cwd / "LAIS") : fs::path("LAIS")).string();
-        }
+        c.lais_dir = (fs::path(c.home_dir) / "LAIS").lexically_normal().make_preferred().string();
     }
     c.init_paths();
     c.ensure_directories();
@@ -1708,12 +1744,67 @@ fs::path finetune_dataset_path(const Config& cfg) {
     return fs::path(cfg.memory_dir) / "finetune_dataset.jsonl";
 }
 
+fs::path adapter_weights_meta_path(const Config& cfg) {
+    return fs::path(cfg.memory_dir) / "adapter_weights_meta.json";
+}
+
 struct MemoryEntry {
     std::string id;
     std::string created_at;
+    std::string updated_at;
     std::string category;
+    std::string source = "chat";
+    std::string topic;
+    double weight = 1.0;
     std::string text;
 };
+
+std::string utf8_truncate_safe(std::string_view s, std::size_t max_bytes) {
+    if (s.size() <= max_bytes) return std::string(s);
+    std::size_t cut = max_bytes;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    return std::string(s.substr(0, cut));
+}
+
+std::string normalize_memory_topic(std::string_view raw) {
+    std::string s = trim_copy(raw);
+    std::string out;
+    out.reserve(std::min<std::size_t>(s.size(), 96));
+    bool last_space = true;
+    for (unsigned char c : s) {
+        if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+        if (c == ' ') {
+            if (!last_space && out.size() < 80) out.push_back(' ');
+            last_space = true;
+        } else if (c >= 'A' && c <= 'Z') {
+            if (out.size() < 80) out.push_back(static_cast<char>(c - 'A' + 'a'));
+            last_space = false;
+        } else {
+            if (out.size() < 80) out.push_back(static_cast<char>(c));
+            last_space = false;
+        }
+    }
+    return trim_copy(utf8_truncate_safe(out, 80));
+}
+
+bool topics_overlap(const std::string& a, const std::string& b) {
+    if (a.empty() || b.empty()) return false;
+    if (a == b) return true;
+    if (a.size() >= 6 && b.find(a) != std::string::npos) return true;
+    if (b.size() >= 6 && a.find(b) != std::string::npos) return true;
+    std::istringstream sa(a);
+    std::vector<std::string> toks;
+    std::string tok;
+    while (sa >> tok) {
+        if (tok.size() >= 3) toks.push_back(tok);
+    }
+    if (toks.empty()) return false;
+    int matches = 0;
+    for (const auto& t : toks) {
+        if (b.find(t) != std::string::npos) ++matches;
+    }
+    return matches >= 2 || (toks.size() == 1 && matches == 1);
+}
 
 std::vector<MemoryEntry> load_memory_entries_locked(const Config& cfg) {
     std::vector<MemoryEntry> out;
@@ -1732,8 +1823,16 @@ std::vector<MemoryEntry> load_memory_entries_locked(const Config& cfg) {
             MemoryEntry e;
             e.id         = item.get_string("id", "");
             e.created_at = item.get_string("created_at", "");
+            e.updated_at = item.get_string("updated_at", e.created_at);
             e.category   = item.get_string("category", "fact");
-            e.text       = std::move(txt);
+            e.source     = item.get_string("source", e.category == "web_knowledge" ? "web_search" : "chat");
+            e.topic      = item.get_string("topic", "");
+            if (const json::Value* wv = item.get("weight")) {
+                e.weight = std::clamp(wv->as_double(1.0), 0.1, 5.0);
+            } else {
+                e.weight = (e.category == "web_knowledge") ? 1.8 : (e.category == "user" ? 1.2 : 1.0);
+            }
+            e.text = std::move(txt);
             out.push_back(std::move(e));
         }
     }
@@ -1744,20 +1843,71 @@ bool save_memory_entries_locked(const Config& cfg, const std::vector<MemoryEntry
     std::error_code ec;
     fs::create_directories(cfg.memory_dir, ec);
     std::ostringstream o;
+    o << std::fixed << std::setprecision(2);
     o << "{\n"
-      << "  \"version\": 1,\n"
+      << "  \"version\": 2,\n"
+      << "  \"base_weights_untouched\": true,\n"
       << "  \"updated_at\": \"" << json::escape(current_timestamp_iso()) << "\",\n"
       << "  \"memories\": [\n";
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto& e = entries[i];
         o << "    {\"id\":\"" << json::escape(e.id) << "\","
           << "\"created_at\":\"" << json::escape(e.created_at) << "\","
+          << "\"updated_at\":\"" << json::escape(e.updated_at.empty() ? e.created_at : e.updated_at) << "\","
           << "\"category\":\"" << json::escape(e.category) << "\","
+          << "\"source\":\"" << json::escape(e.source) << "\","
+          << "\"topic\":\"" << json::escape(e.topic) << "\","
+          << "\"weight\":" << e.weight << ","
           << "\"text\":\"" << json::escape(e.text) << "\"}"
           << (i + 1 < entries.size() ? "," : "") << "\n";
     }
     o << "  ]\n}\n";
     return write_file_atomic(profile_memory_path(cfg), o.str(), 0644);
+}
+
+void update_adapter_weights_meta_locked(const Config& cfg, const std::vector<MemoryEntry>& entries,
+                                        bool web_updated) {
+    std::error_code ec;
+    fs::create_directories(cfg.memory_dir, ec);
+    fs::path mp = adapter_weights_meta_path(cfg);
+    int64_t web_updates = 0;
+    std::string last_web_sync;
+    if (fs::exists(mp, ec)) {
+        json::Value prev = json::parse(read_file_bytes(mp));
+        if (prev.is_object()) {
+            web_updates   = prev.get_int("web_weight_updates", 0);
+            last_web_sync = prev.get_string("last_web_sync_at", "");
+        }
+    }
+    if (web_updated) {
+        ++web_updates;
+        last_web_sync = current_timestamp_iso();
+    }
+    int web_active_count = 0;
+    for (const auto& e : entries) {
+        if (e.category == "web_knowledge" || e.source == "web_search") ++web_active_count;
+    }
+    std::ostringstream o;
+    o << std::fixed << std::setprecision(2);
+    o << "{\n"
+      << "  \"version\": 1,\n"
+      << "  \"base_weights_untouched\": true,\n"
+      << "  \"web_weight_updates\": " << web_updates << ",\n"
+      << "  \"web_knowledge_count\": " << web_active_count << ",\n"
+      << "  \"last_web_sync_at\": \"" << json::escape(last_web_sync) << "\",\n"
+      << "  \"updated_at\": \"" << json::escape(current_timestamp_iso()) << "\",\n"
+      << "  \"topic_weights\": [\n";
+    bool first = true;
+    for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+        if (it->category != "web_knowledge" && it->source != "web_search") continue;
+        if (!first) o << ",\n";
+        first = false;
+        o << "    {\"topic\":\"" << json::escape(it->topic) << "\","
+          << "\"weight\":" << it->weight << ","
+          << "\"updated_at\":\"" << json::escape(it->updated_at) << "\"}";
+    }
+    o << "\n  ]\n}\n";
+    write_file_atomic(mp, o.str(), 0644);
 }
 
 std::string generate_memory_id() {
@@ -1778,12 +1928,7 @@ bool extract_memorable_fact(std::string_view prompt, std::string& out_fact, std:
     for (const char* cue : pref_cues) {
         if (lower.find(cue) != std::string::npos || trimmed.find(cue) != std::string::npos) {
             out_cat = "preference";
-            out_fact = trimmed;
-            if (out_fact.size() > 260) {
-                std::size_t cut = 260;
-                while (cut > 0 && (static_cast<unsigned char>(out_fact[cut]) & 0xC0) == 0x80) --cut;
-                out_fact = out_fact.substr(0, cut) + "...";
-            }
+            out_fact = trimmed.size() > 260 ? (utf8_truncate_safe(trimmed, 260) + "...") : trimmed;
             return true;
         }
     }
@@ -1795,12 +1940,7 @@ bool extract_memorable_fact(std::string_view prompt, std::string& out_fact, std:
     for (const char* cue : fact_cues) {
         if (lower.find(cue) != std::string::npos || trimmed.find(cue) != std::string::npos) {
             out_cat = "fact";
-            out_fact = trimmed;
-            if (out_fact.size() > 260) {
-                std::size_t cut = 260;
-                while (cut > 0 && (static_cast<unsigned char>(out_fact[cut]) & 0xC0) == 0x80) --cut;
-                out_fact = out_fact.substr(0, cut) + "...";
-            }
+            out_fact = trimmed.size() > 260 ? (utf8_truncate_safe(trimmed, 260) + "...") : trimmed;
             return true;
         }
     }
@@ -1813,15 +1953,33 @@ std::string MemoryStore::build_prompt_context(const Config& cfg, std::size_t max
     std::lock_guard<std::mutex> lk(memory_store_mutex());
     auto entries = load_memory_entries_locked(cfg);
     if (entries.empty()) return {};
+
+    // Prioritize higher-weighted (fresh web knowledge & user preferences) and more recent entries
+    std::vector<std::size_t> order(entries.size());
+    for (std::size_t i = 0; i < entries.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        if (std::abs(entries[a].weight - entries[b].weight) > 0.05) {
+            return entries[a].weight > entries[b].weight;
+        }
+        return a > b; // newer entries first on tie
+    });
+
     std::ostringstream o;
-    o << "\n\n[Persistent User Memory (LAIS/memory - Base model weights untouched)]\n"
-      << "Use these remembered user preferences and facts naturally when relevant:\n";
+    o << "\n\n[Persistent Weighted Memory & Web-Refreshed Knowledge (LAIS/memory - Base model weights untouched)]\n"
+      << "Prioritize higher-weight and newer web_knowledge entries over outdated parametric knowledge:\n";
     std::size_t used = 0;
-    for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
-        std::string line = "- [" + it->category + "] " + it->text + "\n";
-        if (used + line.size() > max_chars) break;
+    for (std::size_t idx : order) {
+        const auto& e = entries[idx];
+        std::ostringstream lb;
+        lb << std::fixed << std::setprecision(1);
+        lb << "- [" << e.category << " | w=" << e.weight;
+        if (!e.updated_at.empty()) lb << " | " << e.updated_at.substr(0, std::min<std::size_t>(10, e.updated_at.size()));
+        lb << "] " << e.text << "\n";
+        std::string line = lb.str();
+        if (used + line.size() > max_chars) continue;
         o << line;
         used += line.size();
+        if (used + 96 >= max_chars) break;
     }
     return used > 0 ? o.str() : std::string{};
 }
@@ -1839,18 +1997,21 @@ void MemoryStore::record_interaction(
     std::lock_guard<std::mutex> lk(memory_store_mutex());
     std::error_code ec;
     fs::create_directories(cfg.memory_dir, ec);
+    const std::string now_iso = current_timestamp_iso();
 
     // 1. Append LoRA/QLoRA fine-tuning JSONL sample (never modifies original base model weights)
     {
         fs::path ds = finetune_dataset_path(cfg);
         std::ofstream ofs(ds, std::ios::binary | std::ios::app);
         if (ofs) {
-            std::string up_cap = up.size() > 8000 ? up.substr(0, 8000) : up;
-            std::string ar_cap = ar.size() > 8000 ? ar.substr(0, 8000) : ar;
+            std::string up_cap = utf8_truncate_safe(up, 8000);
+            std::string ar_cap = utf8_truncate_safe(ar, 8000);
             ofs << "{"
-                << "\"timestamp\":\"" << json::escape(current_timestamp_iso()) << "\","
+                << "\"timestamp\":\"" << json::escape(now_iso) << "\","
                 << "\"chat_id\":\"" << json::escape(chat_id) << "\","
                 << "\"modality\":\"" << json::escape(modality) << "\","
+                << "\"source\":\"chat\","
+                << "\"sample_weight\":1.0,"
                 << "\"messages\":["
                 << "{\"role\":\"user\",\"content\":\"" << json::escape(up_cap) << "\"},"
                 << "{\"role\":\"assistant\",\"content\":\"" << json::escape(ar_cap) << "\"}"
@@ -1864,35 +2025,134 @@ void MemoryStore::record_interaction(
         auto entries = load_memory_entries_locked(cfg);
         const std::string fact_low = to_lower_ascii(fact);
         bool dup = false;
-        for (const auto& e : entries) {
-            if (to_lower_ascii(e.text) == fact_low) { dup = true; break; }
+        for (auto& e : entries) {
+            if (to_lower_ascii(e.text) == fact_low) {
+                e.updated_at = now_iso;
+                e.weight = std::min(2.5, e.weight + 0.15);
+                dup = true;
+                break;
+            }
         }
         if (!dup) {
-            entries.push_back(MemoryEntry{generate_memory_id(), current_timestamp_iso(), cat, fact});
+            MemoryEntry e;
+            e.id         = generate_memory_id();
+            e.created_at = now_iso;
+            e.updated_at = now_iso;
+            e.category   = cat;
+            e.source     = "chat";
+            e.topic      = normalize_memory_topic(fact);
+            e.weight     = (cat == "preference") ? 1.3 : 1.0;
+            e.text       = fact;
+            entries.push_back(std::move(e));
             if (entries.size() > 64) {
                 entries.erase(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(entries.size() - 64));
             }
-            save_memory_entries_locked(cfg, entries);
+        }
+        save_memory_entries_locked(cfg, entries);
+    }
+}
+
+bool MemoryStore::ingest_web_search_knowledge(
+    const Config& cfg,
+    std::string_view query,
+    std::string_view rag_context,
+    std::string_view assistant_reply) {
+    std::string q = trim_copy(query);
+    std::string rag = trim_copy(rag_context);
+    if (q.empty() || rag.empty()) return false;
+
+    // Build compact, clean fact digest from top web snippets
+    std::istringstream iss(rag);
+    std::string line;
+    std::string digest;
+    int kept = 0;
+    while (std::getline(iss, line) && kept < 3) {
+        std::string t = trim_copy(line);
+        if (t.empty()) continue;
+        if (!digest.empty()) digest += " | ";
+        digest += utf8_truncate_safe(t, 120);
+        ++kept;
+    }
+    if (digest.empty()) return false;
+
+    const std::string topic = normalize_memory_topic(q);
+    const std::string now_iso = current_timestamp_iso();
+    std::string mem_text = "[" + utf8_truncate_safe(q, 64) + "] " + utf8_truncate_safe(digest, 280);
+
+    std::lock_guard<std::mutex> lk(memory_store_mutex());
+    std::error_code ec;
+    fs::create_directories(cfg.memory_dir, ec);
+
+    // 1. Decay stale web_knowledge weights on overlapping topics and insert fresh weight=1.80 entry
+    auto entries = load_memory_entries_locked(cfg);
+    for (auto& e : entries) {
+        if ((e.category == "web_knowledge" || e.source == "web_search") && topics_overlap(e.topic, topic)) {
+            e.weight = std::max(0.30, e.weight * 0.50);
         }
     }
+    // Prune heavily decayed web entries when crowded
+    if (entries.size() >= 64) {
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [](const MemoryEntry& e) {
+            return (e.category == "web_knowledge" || e.source == "web_search") && e.weight <= 0.45;
+        }), entries.end());
+    }
+
+    MemoryEntry fresh;
+    fresh.id         = generate_memory_id();
+    fresh.created_at = now_iso;
+    fresh.updated_at = now_iso;
+    fresh.category   = "web_knowledge";
+    fresh.source     = "web_search";
+    fresh.topic      = topic;
+    fresh.weight     = 1.80;
+    fresh.text       = mem_text;
+    entries.push_back(std::move(fresh));
+    if (entries.size() > 64) {
+        entries.erase(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(entries.size() - 64));
+    }
+    save_memory_entries_locked(cfg, entries);
+    update_adapter_weights_meta_locked(cfg, entries, true);
+
+    // 2. Append high-weight freshness-tagged sample to finetune_dataset.jsonl (base weights untouched)
+    {
+        fs::path ds = finetune_dataset_path(cfg);
+        std::ofstream ofs(ds, std::ios::binary | std::ios::app);
+        if (ofs) {
+            std::string ans = trim_copy(assistant_reply);
+            if (ans.empty()) ans = digest;
+            ofs << "{"
+                << "\"timestamp\":\"" << json::escape(now_iso) << "\","
+                << "\"modality\":\"web_knowledge\","
+                << "\"source\":\"web_search\","
+                << "\"topic\":\"" << json::escape(topic) << "\","
+                << "\"sample_weight\":1.8,"
+                << "\"freshness_update\":true,"
+                << "\"messages\":["
+                << "{\"role\":\"user\",\"content\":\"" << json::escape(utf8_truncate_safe(q, 2000)) << "\"},"
+                << "{\"role\":\"assistant\",\"content\":\"" << json::escape(utf8_truncate_safe(ans, 6000)) << "\"}"
+                << "]}\n";
+        }
+    }
+    return true;
 }
 
 bool MemoryStore::add_manual_memory(const Config& cfg, std::string_view text, std::string_view category) {
     std::string cleaned = trim_copy(text);
     if (cleaned.empty()) return false;
-    if (cleaned.size() > 400) {
-        std::size_t cut = 400;
-        while (cut > 0 && (static_cast<unsigned char>(cleaned[cut]) & 0xC0) == 0x80) --cut;
-        cleaned = cleaned.substr(0, cut);
-    }
+    cleaned = utf8_truncate_safe(cleaned, 400);
     std::lock_guard<std::mutex> lk(memory_store_mutex());
     auto entries = load_memory_entries_locked(cfg);
-    entries.push_back(MemoryEntry{
-        generate_memory_id(),
-        current_timestamp_iso(),
-        category.empty() ? "user" : std::string(category),
-        std::move(cleaned)
-    });
+    const std::string now_iso = current_timestamp_iso();
+    MemoryEntry e;
+    e.id         = generate_memory_id();
+    e.created_at = now_iso;
+    e.updated_at = now_iso;
+    e.category   = category.empty() ? "user" : std::string(category);
+    e.source     = "user";
+    e.topic      = normalize_memory_topic(cleaned);
+    e.weight     = 1.40;
+    e.text       = std::move(cleaned);
+    entries.push_back(std::move(e));
     if (entries.size() > 64) {
         entries.erase(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(entries.size() - 64));
     }
@@ -1908,6 +2168,7 @@ bool MemoryStore::delete_memory(const Config& cfg, std::string_view mem_id) {
         return e.id == mem_id;
     }), entries.end());
     if (entries.size() == before) return false;
+    update_adapter_weights_meta_locked(cfg, entries, false);
     return save_memory_entries_locked(cfg, entries);
 }
 
@@ -1916,6 +2177,7 @@ bool MemoryStore::clear_memory(const Config& cfg, bool clear_profile, bool clear
     std::error_code ec;
     if (clear_profile) {
         fs::remove(profile_memory_path(cfg), ec);
+        fs::remove(adapter_weights_meta_path(cfg), ec);
     }
     if (clear_finetune_dataset) {
         fs::remove(finetune_dataset_path(cfg), ec);
@@ -1941,12 +2203,25 @@ std::string MemoryStore::status_json(const Config& cfg) {
     fs::path prof = profile_memory_path(cfg);
     std::uintmax_t prof_bytes = (fs::exists(prof, ec) && fs::is_regular_file(prof, ec)) ? fs::file_size(prof, ec) : 0;
 
+    int web_knowledge_count = 0;
+    for (const auto& e : entries) {
+        if (e.category == "web_knowledge" || e.source == "web_search") ++web_knowledge_count;
+    }
+    std::string last_web_sync;
+    fs::path mp = adapter_weights_meta_path(cfg);
+    if (fs::exists(mp, ec)) {
+        json::Value mj = json::parse(read_file_bytes(mp));
+        if (mj.is_object()) last_web_sync = mj.get_string("last_web_sync_at", "");
+    }
+
     std::ostringstream o;
     o << std::fixed << std::setprecision(2);
     o << "{"
       << "\"ok\":true,"
       << "\"memory_dir\":\"" << json::escape(cfg.memory_dir) << "\","
       << "\"memory_count\":" << entries.size() << ","
+      << "\"web_knowledge_count\":" << web_knowledge_count << ","
+      << "\"last_web_sync_at\":\"" << json::escape(last_web_sync) << "\","
       << "\"dataset_turns\":" << ds_lines << ","
       << "\"dataset_kb\":" << (static_cast<double>(ds_bytes) / 1024.0) << ","
       << "\"total_kb\":" << (static_cast<double>(ds_bytes + prof_bytes) / 1024.0) << ","
@@ -1957,7 +2232,10 @@ std::string MemoryStore::status_json(const Config& cfg) {
         o << "{"
           << "\"id\":\"" << json::escape(e.id) << "\","
           << "\"created_at\":\"" << json::escape(e.created_at) << "\","
+          << "\"updated_at\":\"" << json::escape(e.updated_at) << "\","
           << "\"category\":\"" << json::escape(e.category) << "\","
+          << "\"source\":\"" << json::escape(e.source) << "\","
+          << "\"weight\":" << e.weight << ","
           << "\"text\":\"" << json::escape(e.text) << "\""
           << "}";
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# LAIS (Local AI Studio) v3.7.3 - Parallel Modular C++20 Builder & Packager
+# LAIS (Local AI Studio) v3.9.2 - Parallel Modular C++20 Builder & Packager
 # ==============================================================================
 
 set -euo pipefail
@@ -8,19 +8,21 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
 
-LAIS_DIR="${LAIS_DIR:-${HOME}/lais}"
+LAIS_DIR="${LAIS_DIR:-${HOME}/LAIS}"
 CONFIGS_DIR="${LAIS_DIR}/configs"
-DATA_DIR="${LAIS_DIR}/data"
+DATA_DIR="${LAIS_DIR}/cache/data"
 CHATS_DIR="${LAIS_DIR}/chats"
 MODELS_DIR="${LAIS_DIR}/models"
 OUTPUTS_DIR="${LAIS_DIR}/outputs"
 LOGS_DIR="${LAIS_DIR}/logs"
-ENGINES_DIR="${LAIS_DIR}/engines"
-BIN_DIR="${LAIS_DIR}/bin"
 CACHE_DIR="${LAIS_DIR}/cache"
 COMPAT_DIR="${CACHE_DIR}/cuda_compat"
 BUILD_OUT_DIR="${SCRIPT_DIR}/build"
+ENGINES_DIR="${BUILD_OUT_DIR}/engines"
 OBJ_DIR="${BUILD_OUT_DIR}/obj"
+DIST_DIR="${BUILD_OUT_DIR}/LAIS"
+BIN_DIR="${DIST_DIR}/bin"
+LANG_DIR="${DIST_DIR}/lang"
 
 FORCE_REBUILD=0
 LAIS_ONLY=0
@@ -42,7 +44,7 @@ done
 
 mkdir -p "${LAIS_DIR}" "${CONFIGS_DIR}" "${DATA_DIR}" "${CHATS_DIR}" "${MODELS_DIR}" \
          "${OUTPUTS_DIR}" "${LOGS_DIR}" "${ENGINES_DIR}" \
-         "${BIN_DIR}/configs" "${BIN_DIR}/data" "${CACHE_DIR}/tmp" "${COMPAT_DIR}/crt" \
+         "${DIST_DIR}" "${BIN_DIR}" "${LANG_DIR}" "${CACHE_DIR}/tmp" "${COMPAT_DIR}/crt" \
          "${BUILD_OUT_DIR}" "${OBJ_DIR}"
 
 safe_copy_file() {
@@ -65,7 +67,10 @@ safe_copy_file() {
     cp -f "${src}" "${dst}"
 }
 
-for cfg_name in settings.json sources.json models.json en-us.lang ko-kr.lang; do
+for lang_name in en-us.lang ko-kr.lang; do
+    safe_copy_file "${SCRIPT_DIR}/lang/${lang_name}" "${LANG_DIR}/${lang_name}" "overwrite"
+done
+for cfg_name in settings.json sources.json models.json; do
     safe_copy_file "${SCRIPT_DIR}/configs/${cfg_name}" "${CONFIGS_DIR}/${cfg_name}" "if_missing"
 done
 
@@ -93,21 +98,9 @@ for cfg_name in models.json sources.json; do
     fi
 done
 
-for cfg_name in settings.json sources.json models.json en-us.lang ko-kr.lang; do
-    if [ -f "${CONFIGS_DIR}/${cfg_name}" ]; then
-        safe_copy_file "${CONFIGS_DIR}/${cfg_name}" "${BIN_DIR}/configs/${cfg_name}" "overwrite"
-    else
-        safe_copy_file "${SCRIPT_DIR}/configs/${cfg_name}" "${BIN_DIR}/configs/${cfg_name}" "overwrite"
-    fi
-done
+# External engine binaries live in build/LAIS/bin and UI languages live in build/LAIS/lang.
 
 safe_copy_file "${SCRIPT_DIR}/data/user.json" "${DATA_DIR}/user.json" "if_missing"
-if [ -f "${DATA_DIR}/user.json" ]; then
-    chmod 0600 "${DATA_DIR}/user.json" 2>/dev/null || true
-    safe_copy_file "${DATA_DIR}/user.json" "${BIN_DIR}/data/user.json" "overwrite"
-elif [ -f "${SCRIPT_DIR}/data/user.json" ]; then
-    safe_copy_file "${SCRIPT_DIR}/data/user.json" "${BIN_DIR}/data/user.json" "overwrite"
-fi
 
 SOURCES_JSON="${CONFIGS_DIR}/sources.json"
 [ -f "${SOURCES_JSON}" ] || SOURCES_JSON="${SCRIPT_DIR}/configs/sources.json"
@@ -134,7 +127,7 @@ CUDA_KEYRING_URL="$(read_source_key cuda_keyring_deb_url)"
 CUDA_APT_PKG="$(read_source_key cuda_apt_package)"
 
 echo -e "\033[1;36m==============================================================================\033[0m"
-echo -e "\033[1;36m LAIS (Local AI Studio) v3.7.3 - Modular C++20 Builder & Backup Packager\033[0m"
+echo -e "\033[1;36m LAIS (Local AI Studio) v3.9.2 - Modular C++20 Builder & Backup Packager\033[0m"
 echo -e "\033[1;36m==============================================================================\033[0m"
 
 if [ "${LAIS_ONLY}" -eq 0 ] || ! command -v g++ >/dev/null 2>&1; then
@@ -453,8 +446,8 @@ find "${LLAMA_DIR}/build" "${SD_DIR}/build" "${ACE_DIR}/build" -maxdepth 3 -name
 
 echo -e "\033[1;34m[4/5]\033[0m Compiling modular C++20 translation units (src/*.cpp) in parallel into build/lais..."
 
-RAW_BIN="${BUILD_OUT_DIR}/lais.raw"
-OUT_BIN="${BUILD_OUT_DIR}/lais"
+RAW_BIN="${BUILD_OUT_DIR}/LAIS.raw"
+OUT_BIN="${DIST_DIR}/LAIS"
 
 CXX_COMPILER="g++"
 if [ -x /usr/bin/g++-14 ]; then
@@ -493,60 +486,13 @@ done
 strip -s "${RAW_BIN}" 2>/dev/null || true
 chmod 0755 "${RAW_BIN}"
 
-BUNDLE_TAR="${CACHE_DIR}/tmp/engines_bundle.tar.gz"
-rm -f "${BUNDLE_TAR}"
-
-python3 - "${RAW_BIN}" "${OUT_BIN}" "${BIN_DIR}" "${BUNDLE_TAR}" << 'PYEOF'
-import os
-import shutil
-import subprocess
-import sys
-from pathlib import Path
-
-raw_bin = Path(sys.argv[1])
-out_bin = Path(sys.argv[2])
-bin_dir = Path(sys.argv[3])
-bundle_tar = Path(sys.argv[4])
-
-bundle_entries = []
-for known in ["llama-server", "llama-cli", "sd-cli", "sd", "ace-lm", "ace-synth", "configs", "data"]:
-    if (bin_dir / known).exists():
-        bundle_entries.append(known)
-if bin_dir.exists():
-    try:
-        for p in sorted(bin_dir.iterdir()):
-            if p.name not in ("lais", ".lais_bundle_stamp") and p.name not in bundle_entries:
-                bundle_entries.append(p.name)
-    except Exception:
-        pass
-
-shutil.copy2(raw_bin, out_bin)
-
-if bundle_entries:
-    subprocess.run(
-        ["tar", "-czf", str(bundle_tar), "-C", str(bin_dir)] + bundle_entries,
-        check=True
-    )
-    offset = out_bin.stat().st_size
-    payload = bundle_tar.read_bytes()
-    length = len(payload)
-    trailer = f"\nLAIS_BUNDLE_V1|{offset}|{length}|END_LAIS_BUNDLE\n".encode("ascii")
-    with out_bin.open("ab") as f:
-        f.write(payload)
-        f.write(trailer)
-    bundle_tar.unlink(missing_ok=True)
-    print(f"  -> Embedded {len(bundle_entries)} bundle item(s) ({length / (1024*1024):.2f} MB compressed) into build/{out_bin.name}")
-else:
-    print(f"  -> Built standalone build/{out_bin.name}")
-
-os.chmod(out_bin, 0o755)
-raw_bin.unlink(missing_ok=True)
-PYEOF
+mv -f "${RAW_BIN}" "${OUT_BIN}"
+chmod 0755 "${OUT_BIN}"
+echo -e "\033[1;32m  ->\033[0m Built clean standalone release binary: ${OUT_BIN} (engines in ${BIN_DIR}, lang in ${LANG_DIR})"
 
 mkdir -p "${HOME}/.local/bin" "${BIN_DIR}"
 safe_copy_file "${OUT_BIN}" "${HOME}/.local/bin/lais" "overwrite"
-safe_copy_file "${OUT_BIN}" "${BIN_DIR}/lais" "overwrite"
-chmod 0755 "${HOME}/.local/bin/lais" "${BIN_DIR}/lais"
+chmod 0755 "${HOME}/.local/bin/lais"
 if command -v sudo >/dev/null 2>&1; then
     sudo cp -f "${OUT_BIN}" /usr/local/bin/lais 2>/dev/null && sudo chmod 0755 /usr/local/bin/lais 2>/dev/null || true
 fi
@@ -567,107 +513,28 @@ export LD_LIBRARY_PATH="$HOME/lais/bin:/usr/lib/wsl/lib:/usr/local/cuda/lib64:${
 EOF
 fi
 
-BUILD_ZIP="${BUILD_OUT_DIR}/lais.zip"
-ROOT_ZIP="${SCRIPT_DIR}/lais.zip"
-HOME_BACKUP_ZIP="${LAIS_DIR}/lais.zip"
-echo -e "\033[1;34m[5/5]\033[0m Compressing built program, configs, and modular sources into ${BUILD_ZIP} ..."
+BUILD_ZIP="${BUILD_OUT_DIR}/LAIS.zip"
+echo -e "\033[1;34m[5/5]\033[0m Packaging clean release bundle (LAIS/LAIS, LAIS/bin, LAIS/lang) into ${BUILD_ZIP} ..."
 
-python3 - "${SCRIPT_DIR}" "${BIN_DIR}" "${OUT_BIN}" "${BUILD_ZIP}" << 'PYEOF'
-import sys
-import zipfile
+python3 - "${DIST_DIR}" "${BUILD_ZIP}" << 'PYEOF'
+import os, sys, zipfile
 from pathlib import Path
 
-script_dir = Path(sys.argv[1])
-bin_dir = Path(sys.argv[2])
-out_bin = Path(sys.argv[3])
-backup_zip = Path(sys.argv[4])
-
-restore_sh = """#!/usr/bin/env bash
-set -euo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-mkdir -p "${HOME}/.local/bin" "${HOME}/lais/bin" "${HOME}/lais/configs" "${HOME}/lais/data" "${HOME}/lais/chats" "${HOME}/lais/models"
-BIN_SRC="${DIR}/build/lais"
-[ -f "${BIN_SRC}" ] || BIN_SRC="${DIR}/lais"
-if [ -f "${BIN_SRC}" ]; then
-    if [ ! "${BIN_SRC}" -ef "${HOME}/.local/bin/lais" ]; then
-        cp -f "${BIN_SRC}" "${HOME}/.local/bin/lais"
-    fi
-    if [ ! "${BIN_SRC}" -ef "${HOME}/lais/bin/lais" ]; then
-        cp -f "${BIN_SRC}" "${HOME}/lais/bin/lais"
-    fi
-    chmod 0755 "${HOME}/.local/bin/lais" "${HOME}/lais/bin/lais"
-    if command -v sudo >/dev/null 2>&1; then
-        sudo cp -f "${BIN_SRC}" /usr/local/bin/lais 2>/dev/null && sudo chmod 0755 /usr/local/bin/lais 2>/dev/null || true
-    fi
-fi
-for cfg in settings.json sources.json models.json en-us.lang ko-kr.lang; do
-    if [ -f "${DIR}/configs/${cfg}" ] && [ ! -f "${HOME}/lais/configs/${cfg}" ]; then
-        cp -f "${DIR}/configs/${cfg}" "${HOME}/lais/configs/${cfg}"
-    fi
-done
-if [ -f "${DIR}/data/user.json" ] && [ ! -f "${HOME}/lais/data/user.json" ]; then
-    cp -f "${DIR}/data/user.json" "${HOME}/lais/data/user.json"
-    chmod 0600 "${HOME}/lais/data/user.json" 2>/dev/null || true
-fi
-if [ -d "${DIR}/bin" ] && [ ! "${DIR}/bin" -ef "${HOME}/lais/bin" ]; then
-    cp -P -f "${DIR}/bin/"* "${HOME}/lais/bin/" 2>/dev/null || true
-    chmod 0755 "${HOME}/lais/bin/"* 2>/dev/null || true
-fi
-echo "[OK] Restored LAIS binary, configs, PAKE user store, and pre-built engines to ~/lais!"
-"""
-
-with zipfile.ZipFile(backup_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-    if out_bin.exists():
-        zf.write(out_bin, arcname="lais/build/lais")
-
-    for eng in ["llama-server", "llama-cli", "sd-cli", "sd", "ace-lm", "ace-synth"]:
-        ep = bin_dir / eng
-        if ep.exists() and ep.is_file():
-            zf.write(ep, arcname=f"lais/bin/{eng}")
-
-    for cfg_name in ["settings.json", "sources.json", "models.json", "en-us.lang", "ko-kr.lang"]:
-        cp = script_dir / "configs" / cfg_name
-        if cp.exists():
-            zf.write(cp, arcname=f"lais/configs/{cfg_name}")
-
-    up = script_dir / "data" / "user.json"
-    if up.exists():
-        zf.write(up, arcname="lais/data/user.json")
-
-    for src_file in [
-        "common.hpp", "common.cpp", "python_runtime.hpp", "python_runtime.cpp",
-        "telemetry.cpp", "coordinator.cpp", "webui.hpp", "local_bridge.hpp", "local_bridge.cpp", "win_desktop.hpp", "win_desktop.cpp", "linux_desktop.hpp", "linux_desktop.cpp",
-        "engine_manager.cpp", "main.cpp", "line_editor.cpp", "line_editor.hpp"
-    ]:
-        sp = script_dir / "src" / src_file
-        if sp.exists():
-            zf.write(sp, arcname=f"lais/src/{src_file}")
-
-    for root_file in ["build.sh", "build.bat", "CMakeLists.txt", "README.md", "MODEL_UPDATE_KO.md", "LICENSE", ".gitignore"]:
-        rp = script_dir / root_file
-        if rp.exists():
-            zf.write(rp, arcname=f"lais/{root_file}")
-
-    for directory in ["tools", "tests"]:
-        for extra in (script_dir / directory).glob("*"):
-            if extra.is_file():
-                zf.write(extra, arcname=f"lais/{directory}/{extra.name}")
-
-    info = zipfile.ZipInfo("lais/restore.sh")
-    info.external_attr = 0o755 << 16
-    zf.writestr(info, restore_sh)
-
-print(f"  -> Created backup archive: {backup_zip} ({backup_zip.stat().st_size / (1024*1024):.2f} MB)")
+dist_dir = Path(sys.argv[1])
+out_zip = Path(sys.argv[2])
+out_zip.parent.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    for root_p, _, files in os.walk(dist_dir):
+        for fn in sorted(files):
+            fp = Path(root_p) / fn
+            rel = fp.relative_to(dist_dir)
+            zf.write(fp, arcname=str(Path("LAIS") / rel))
+print(f"  -> Packaged release archive: {out_zip} ({out_zip.stat().st_size / (1024*1024):.2f} MB)")
 PYEOF
 
-safe_copy_file "${BUILD_ZIP}" "${ROOT_ZIP}" "overwrite"
-safe_copy_file "${BUILD_ZIP}" "${HOME_BACKUP_ZIP}" "overwrite"
-
-echo -e "\033[1;36m==============================================================================\033[0m"
-echo -e "\033[1;32m[BUILD & BACKUP COMPLETE]\033[0m"
-echo -e "  * Final Binary    : ${OUT_BIN} (also installed at /usr/local/bin/lais)"
-echo -e "  * JSON Configs    : ${CONFIGS_DIR}/{settings.json,sources.json,models.json}"
-echo -e "  * PAKE User Store : ${DATA_DIR}/user.json (Initial ID/PW: admin / admin)"
-echo -e "  * Backup ZIP File : ${BUILD_ZIP}"
-echo -e "                      ${ROOT_ZIP}"
-echo -e "\033[1;36m==============================================================================\033[0m"
+echo "=============================================================================="
+echo "[BUILD & RELEASE PACKAGE COMPLETE]"
+echo "  * Release Folder : ${DIST_DIR}/{LAIS, bin/, lang/}"
+echo "  * User Data Root : ${LAIS_DIR}/{configs, models, outputs, chats, memory, workspaces, cache, logs}"
+echo "  * Release ZIP    : ${BUILD_ZIP}"
+echo "=============================================================================="

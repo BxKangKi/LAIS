@@ -1,6 +1,6 @@
 #pragma once
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.0 - Embedded Local Web UI
+// LAIS (Local AI Studio) v3.9.2 - Embedded Local Web UI
 // Chunked into <12KB string_view literals for MSVC C2026 compliance.
 // SPDX-License-Identifier: MIT
 // ==============================================================================
@@ -501,7 +501,7 @@ details.prompt-box summary {
               <span data-i18n="task.label">작업</span>
               <select id="taskSelect">
                 <option value="chat" data-i18n="task.chat">대화·추론</option>
-                <option value="coder" data-i18n="task.coder">코딩·Python</option>
+                <option value="coder" data-i18n="task.coder">작업 (Tasks)</option>
                 <option value="image" data-i18n="task.image">이미지 생성</option>
                 <option value="video" data-i18n="task.video">영상 생성</option>
                 <option value="music" data-i18n="task.music">음악·보컬</option>
@@ -533,7 +533,7 @@ details.prompt-box summary {
             </label>
             <label class="toggle-pill" data-i18n-title="python.tooltip">
               <input type="checkbox" id="pythonExecToggle" checked>
-              <span data-i18n="python.label">Python 실행</span>
+              <span data-i18n="python.label">워크스페이스 실행</span>
             </label>
             <label class="toggle-pill">
               <input type="checkbox" id="searchToggle">
@@ -748,6 +748,10 @@ details.prompt-box summary {
           <div class="inline-row">
             <input type="text" id="memoryAddInput" style="flex:1" data-i18n-placeholder="settings.memory_add_placeholder">
             <button type="button" class="primary" id="memoryAddBtn" data-i18n="settings.memory_add_btn">+ 기억 추가</button>
+          </div>
+          <div class="inline-row">
+            <input type="text" id="memoryWebTopicInput" style="flex:1" data-i18n-placeholder="settings.memory_web_placeholder">
+            <button type="button" id="memoryWebRefreshBtn" data-i18n="settings.memory_web_btn">🌐 웹 가중치 최신화</button>
           </div>
           <div class="inline-row">
             <button type="button" id="memoryOpenFolderBtn" data-i18n="settings.memory_open_folder">📂 메모리 폴더 열기</button>
@@ -2004,7 +2008,7 @@ async function loadMemoryStatus() {
     const stEl = document.getElementById('memoryStatsText');
     const dirEl = document.getElementById('memoryDirText');
     const listEl = document.getElementById('memoryList');
-    if (stEl) stEl.textContent = tUi('settings.memory_stats', { count: d.memory_count || 0, turns: d.dataset_turns || 0, kb: Number(d.total_kb || 0).toFixed(1) });
+    if (stEl) stEl.textContent = tUi('settings.memory_stats', { count: d.memory_count || 0, web: d.web_knowledge_count || 0, turns: d.dataset_turns || 0, kb: Number(d.total_kb || 0).toFixed(1) }) + (d.last_web_sync_at ? (' · 🌐 ' + d.last_web_sync_at.slice(0, 16).replace('T', ' ')) : '');
     if (dirEl) dirEl.textContent = d.memory_dir || '';
     if (!listEl) return;
     listEl.innerHTML = '';
@@ -2018,7 +2022,9 @@ async function loadMemoryStatus() {
     items.forEach(m => {
       const row = document.createElement('div');
       row.className = 'list-item';
-      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(m.text)}</div><div class="list-item-sub">${escHtml(m.category || 'fact')} · ${escHtml(m.created_at || '')}</div></div>`;
+      const wVal = typeof m.weight === 'number' ? m.weight.toFixed(1) : '1.0';
+      const catBadge = (m.category === 'web_knowledge' || m.source === 'web_search') ? '🌐 web_knowledge' : (m.category || 'fact');
+      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(m.text)}</div><div class="list-item-sub">${escHtml(catBadge)} · w=${wVal} · ${escHtml(m.updated_at || m.created_at || '')}</div></div>`;
       const del = document.createElement('button');
       del.className = 'ghost';
       del.textContent = '✕';
@@ -2039,6 +2045,30 @@ document.getElementById('memoryAddBtn').onclick = async () => {
   if (!txt) return;
   const r = await fetch('/api/memory/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ text: txt, category: 'user' }) });
   if (r.ok) { inp.value = ''; loadMemoryStatus(); }
+};
+document.getElementById('memoryWebRefreshBtn').onclick = async () => {
+  const inp = document.getElementById('memoryWebTopicInput');
+  const btn = document.getElementById('memoryWebRefreshBtn');
+  const topic = inp.value.trim();
+  if (!topic) return;
+  const origLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = tUi('settings.memory_web_loading');
+  try {
+    const r = await fetch('/api/memory/web-refresh', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ topic }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok && d.ok) {
+      inp.value = '';
+      await loadMemoryStatus();
+    } else {
+      alert(d.error || tUi('settings.memory_web_err'));
+    }
+  } catch {
+    alert(tUi('settings.memory_web_err'));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
+  }
 };
 document.getElementById('memoryOpenFolderBtn').onclick = () => fetch('/api/memory/open-folder', { method: 'POST' });
 document.getElementById('memoryClearProfileBtn').onclick = async () => {

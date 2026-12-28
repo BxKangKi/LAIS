@@ -479,7 +479,21 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
         if (locale != "en-us" && locale != "ko-kr") {
             return {404, "application/json", "{\"error\":\"Unknown interface language\"}"};
         }
-        const std::string bundle = read_file_bytes(fs::path(cfg_.configs_dir) / (locale + ".lang"));
+        std::string bundle;
+        const std::string lang_file = locale + ".lang";
+        const std::vector<fs::path> lang_candidates = {
+            fs::path(cfg_.lang_dir) / lang_file,
+            fs::path(cfg_.app_dir).parent_path() / "lang" / lang_file,
+            fs::path("lang") / lang_file,
+            fs::path(cfg_.configs_dir) / lang_file
+        };
+        for (const auto& cand : lang_candidates) {
+            std::error_code lec;
+            if (!cand.empty() && fs::exists(cand, lec) && fs::is_regular_file(cand, lec)) {
+                bundle = read_file_bytes(cand);
+                if (!bundle.empty()) break;
+            }
+        }
         if (bundle.size() > 262144 || !json::parse(bundle).is_object()) {
             return {503, "application/json", "{\"error\":\"Language bundle unavailable\"}"};
         }
@@ -627,6 +641,24 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
         bool clear_ds   = j.get_bool("clear_finetune_dataset", false);
         MemoryStore::clear_memory(c, clear_prof, clear_ds);
         return {200, "application/json", "{\"ok\":true}"};
+    }
+    if (method == "POST" && path == "/api/memory/web-refresh") {
+        Config c;
+        { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+        json::Value j = json::parse(body);
+        std::string topic = trim_copy(j.get_string("topic", ""));
+        if (topic.empty()) {
+            return {200, "application/json", "{\"ok\":false,\"error\":\"Empty web refresh topic\"}"};
+        }
+        std::string rag = fetch_duckduckgo_rag(c, topic, 4);
+        if (rag.empty()) {
+            return {200, "application/json", "{\"ok\":false,\"error\":\"Web search returned no results for this topic.\"}"};
+        }
+        bool ok = MemoryStore::ingest_web_search_knowledge(c, topic, rag, {});
+        if (!ok) {
+            return {200, "application/json", "{\"ok\":false,\"error\":\"Failed to update weighted memory from web results.\"}"};
+        }
+        return {200, "application/json", MemoryStore::status_json(c)};
     }
     if (method == "POST" && path == "/api/memory/open-folder") {
         Config c;

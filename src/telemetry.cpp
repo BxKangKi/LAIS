@@ -256,6 +256,20 @@ void trim_process_memory() {
 #endif
 }
 
+void trim_child_process_working_set(pid_t pid) {
+    if (pid <= 0) return;
+#ifdef _WIN32
+    HANDLE hProc = ::OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (hProc) {
+        (void)::SetProcessWorkingSetSizeEx(hProc, static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0);
+        (void)::EmptyWorkingSet(hProc);
+        ::CloseHandle(hProc);
+    }
+#else
+    (void)pid;
+#endif
+}
+
 std::size_t purge_dram_and_pagecache(const std::string& models_root) {
     trim_process_memory();
     std::size_t evicted_files = 0;

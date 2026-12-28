@@ -1219,7 +1219,7 @@ bool execute_command(Config& cfg, const std::vector<std::string>& tokens, const 
         std::error_code ec;
 
         fs::remove(fs::path(cfg.home_dir) / ".local/bin/lais", ec);
-        fs::remove_all(cfg.bin_dir, ec);
+        // Preserve shipped <app_dir>/bin; only clean user data under <UserHome>/LAIS
         remove_bashrc_lais_path(cfg);
 
         fs::remove_all(cfg.cache_dir, ec);

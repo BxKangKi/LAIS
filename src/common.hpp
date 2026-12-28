@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.0 - Common Declarations, Config & ChatStore
+// LAIS (Local AI Studio) v3.9.2 - Common Declarations, Config & ChatStore
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -69,7 +69,7 @@ namespace lais {
 
 namespace fs = std::filesystem;
 
-inline constexpr const char* LAIS_VERSION = "3.9.0";
+inline constexpr const char* LAIS_VERSION = "3.9.2";
 
 #ifdef _WIN32
 using socket_t = SOCKET;
@@ -198,7 +198,9 @@ struct Config {
     std::string home_dir;
     std::string cuda_home        = "/usr/local/cuda";
     std::string lais_dir;        // <exe_dir>/LAIS or $LAIS_HOME
-    std::string bin_dir;         // <lais_dir>/cache/bin
+    std::string app_dir;         // Directory containing LAIS(.exe)
+    std::string bin_dir;         // <app_dir>/bin (external inference engines)
+    std::string lang_dir;        // <app_dir>/lang (UI language packs)
     std::string configs_dir;     // <lais_dir>/configs
     std::string data_dir;        // <lais_dir>/cache/data
     std::string chats_dir;       // <lais_dir>/chats (customizable)
@@ -341,6 +343,11 @@ public:
         std::string_view modality,
         std::string_view user_prompt,
         std::string_view assistant_reply);
+    static bool ingest_web_search_knowledge(
+        const Config& cfg,
+        std::string_view query,
+        std::string_view rag_context,
+        std::string_view assistant_reply = {});
     static bool add_manual_memory(
         const Config& cfg,
         std::string_view text,
@@ -374,6 +381,7 @@ struct MemoryStats {
 
 MemoryStats query_memory_stats_sync();
 void trim_process_memory();
+void trim_child_process_working_set(pid_t pid);
 std::size_t purge_dram_and_pagecache(const std::string& models_root);
 std::string powershell_encoded_command(std::string_view ascii_script);
 std::string url_encode(std::string_view value);
@@ -497,6 +505,7 @@ private:
     std::string active_llm_path_;
     std::string active_mmproj_path_;
     std::string active_llm_name_ = "None (Idle - 0 MB VRAM)";
+    int active_llama_ctx_ = 4096;
     std::atomic<std::int64_t> last_activity_ms_{0};
     std::atomic<bool> stopping_{false};
     std::thread watchdog_thread_;

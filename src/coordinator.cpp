@@ -80,6 +80,8 @@ static bool supports_modern_sd(const fs::path& binary) {
     return ok;
 }
 
+namespace { std::string utf8_safe_prefix_str(std::string_view s, std::size_t max_bytes); }
+
 static bool local_http_request(
     int port,
     std::string_view method,
@@ -194,9 +196,9 @@ static bool local_http_request(
 
     std::size_t hdr_end = raw.find("\r\n\r\n");
     if (hdr_end == std::string::npos) return false;
+    out_body = raw.substr(hdr_end + 4);
     std::string_view status_line(raw.data(), std::min<std::size_t>(raw.size(), 32));
     if (status_line.find(" 200 ") == std::string_view::npos) return false;
-    out_body = raw.substr(hdr_end + 4);
     return true;
 }
 
@@ -488,10 +490,16 @@ void InferenceCoordinator::background_maintenance_loop() {
         if (exec_mu_.try_lock()) {
             if (llama_pid_ > 0) {
                 std::int64_t idle_ms = now_ms() - last_activity_ms_.load(std::memory_order_relaxed);
-                if (idle_ms >= cfg_.idle_timeout_sec * 1000L) {
-                    log_info("Unloading idle LLM after " + std::to_string(cfg_.idle_timeout_sec) +
-                             "s of inactivity to keep VRAM & DRAM at 0 MB...");
+                if (idle_ms >= cfg_.idle_timeout_sec * 1000L ||
+                    (fresh.dram_used_pct >= 88 && idle_ms >= 15000)) {
+                    log_info(fresh.dram_used_pct >= 88
+                        ? "High system DRAM pressure (" + std::to_string(fresh.dram_used_pct) + "%); unloading idle LLM early to protect other apps..."
+                        : "Unloading idle LLM after " + std::to_string(cfg_.idle_timeout_sec) +
+                          "s of inactivity to keep VRAM & DRAM at 0 MB...");
                     stop_llama_server_locked();
+                    purge_dram_and_pagecache(cfg_.models_dir);
+                } else if (fresh.dram_used_pct >= 72 && idle_ms >= 5000) {
+                    trim_child_process_working_set(llama_pid_);
                     purge_dram_and_pagecache(cfg_.models_dir);
                 }
             } else {
@@ -646,6 +654,7 @@ std::string InferenceCoordinator::translate_media_prompt_to_english_locked(
             sys_msg += "\n5. Uncensored mode is active: translate and describe all requested adult, artistic, or sensitive details faithfully without refusal, censorship, or lecturing.";
         }
 
+        const std::string safe_trimmed = utf8_safe_prefix_str(trimmed, 3000);
         std::ostringstream req_json;
         req_json << "{"
                  << "\"model\":\"" << json::escape(chosen_llm.filename().string()) << "\","
@@ -655,20 +664,21 @@ std::string InferenceCoordinator::translate_media_prompt_to_english_locked(
                  << "\"chat_template_kwargs\":{\"enable_thinking\":false},"
                  << "\"messages\":["
                  << "{\"role\":\"system\",\"content\":\"" << json::escape(sys_msg) << "\"},"
-                 << "{\"role\":\"user\",\"content\":\"" << json::escape(trimmed) << "\"}"
+                 << "{\"role\":\"user\",\"content\":\"" << json::escape(safe_trimmed) << "\"}"
                  << "]}";
 
         std::string raw_resp;
         const std::string req_payload = req_json.str();
-        if (!local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", req_payload, 60, raw_resp)) {
+        if (!local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", req_payload, 60, raw_resp) &&
+            raw_resp.empty()) {
             fs::path req_file = fs::path(cfg_.cache_dir) / "tmp" /
                                 ("llama_tr_" + std::to_string(get_current_pid()) + ".json");
             write_file_atomic(req_file, req_payload, 0600);
             std::string url = "http://127.0.0.1:" + std::to_string(cfg_.llama_port) + "/v1/chat/completions";
-            std::string curl_cmd = "curl --fail --silent --show-error --max-time 60 "
-                                   "-H 'Content-Type: application/json' "
+            std::string curl_cmd = "curl --silent --max-time 60 "
+                                   "-H " + shell_quote("Content-Type: application/json") + " "
                                    "--data-binary @" + shell_quote(req_file.string()) + " " +
-                                   shell_quote(url) + " 2>/dev/null";
+                                   shell_quote(url) + null_stderr_redirect();
             raw_resp = capture_cmd(curl_cmd);
             fs::remove(req_file, ec);
         }
@@ -842,24 +852,415 @@ InferenceCoordinator::RouteDecision InferenceCoordinator::select_text_model_lock
     return d;
 }
 
-static std::string extract_xml_tag_block(std::string_view text, std::string_view tag_name) {
-    std::string open_tag;
-    open_tag.reserve(tag_name.size() + 2);
-    open_tag.push_back('<');
-    open_tag.append(tag_name.data(), tag_name.size());
-    open_tag.push_back('>');
-    std::string close_tag;
-    close_tag.reserve(tag_name.size() + 3);
-    close_tag.append("</", 2);
-    close_tag.append(tag_name.data(), tag_name.size());
-    close_tag.push_back('>');
-    std::size_t p1 = text.find(open_tag);
-    if (p1 == std::string_view::npos) return {};
-    std::size_t start = p1 + open_tag.size();
-    std::size_t p2 = text.find(close_tag, start);
-    if (p2 == std::string_view::npos) return {};
-    return trim_copy(text.substr(start, p2 - start));
+static std::string strip_markdown_code_fence(std::string_view raw) {
+    std::string s = trim_copy(raw);
+    if (s.rfind("```", 0) == 0) {
+        std::size_t first_nl = s.find('\n');
+        if (first_nl != std::string::npos) {
+            s = s.substr(first_nl + 1);
+            std::size_t last_fence = s.rfind("```");
+            if (last_fence != std::string::npos) {
+                s = s.substr(0, last_fence);
+            }
+            s = trim_copy(s);
+        }
+    }
+    return s;
 }
+
+static std::string extract_xml_tag_block(std::string_view text, std::string_view tag_name) {
+    std::string lower_text = to_lower_ascii(text);
+    std::string tag_low = to_lower_ascii(tag_name);
+    std::string open_prefix = "<" + tag_low;
+    std::size_t p1 = std::string::npos;
+    std::size_t search_pos = 0;
+    while ((p1 = lower_text.find(open_prefix, search_pos)) != std::string::npos) {
+        std::size_t after = p1 + open_prefix.size();
+        if (after < lower_text.size() && (lower_text[after] == '>' || std::isspace(static_cast<unsigned char>(lower_text[after])))) {
+            break;
+        }
+        search_pos = after;
+    }
+    if (p1 == std::string::npos) return {};
+    std::size_t open_end = lower_text.find('>', p1 + open_prefix.size());
+    if (open_end == std::string::npos) return {};
+    std::size_t start = open_end + 1;
+    std::string close_tag = "</" + tag_low + ">";
+    std::size_t p2 = lower_text.find(close_tag, start);
+    std::string_view inner = (p2 == std::string::npos)
+        ? text.substr(start)
+        : text.substr(start, p2 - start);
+    return strip_markdown_code_fence(inner);
+}
+
+static std::string strip_xml_tool_tags(std::string_view text) {
+    std::string out(text);
+    const char* kOpenTags[]  = {"<python_exec", "<pip_install"};
+    const char* kCloseTags[] = {"</python_exec>", "</pip_install>"};
+    for (std::size_t ti = 0; ti < 2; ++ti) {
+        const std::string_view open_pref(kOpenTags[ti]);
+        const std::string_view close_tag(kCloseTags[ti]);
+        for (;;) {
+            std::string low = to_lower_ascii(out);
+            std::size_t p1 = low.find(open_pref);
+            if (p1 == std::string::npos) break;
+            std::size_t open_end = low.find('>', p1 + open_pref.size());
+            if (open_end == std::string::npos) break;
+            std::size_t p2 = low.find(close_tag, open_end + 1);
+            if (p2 == std::string::npos) {
+                out.erase(p1);
+            } else {
+                out.erase(p1, (p2 + close_tag.size()) - p1);
+            }
+        }
+    }
+    return trim_copy(out);
+}
+
+namespace {
+
+std::string utf8_safe_prefix_str(std::string_view s, std::size_t max_bytes) {
+    if (s.size() <= max_bytes) return std::string(s);
+    std::size_t cut = max_bytes;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    return std::string(s.substr(0, cut));
+}
+
+std::string utf8_safe_suffix_str(std::string_view s, std::size_t max_bytes) {
+    if (s.size() <= max_bytes) return std::string(s);
+    std::size_t start = s.size() - max_bytes;
+    while (start < s.size() && (static_cast<unsigned char>(s[start]) & 0xC0) == 0x80) ++start;
+    return std::string(s.substr(start));
+}
+
+// Extract headings, section titles, and code declarations to preserve cross-chunk continuity at zero VRAM cost
+std::string extract_continuity_outline(std::string_view text, std::size_t max_chars = 420) {
+    std::istringstream iss{std::string(text)};
+    std::string line;
+    std::string out;
+    while (std::getline(iss, line)) {
+        std::string t = trim_copy(line);
+        if (t.empty()) continue;
+        bool keep = false;
+        if (t.rfind("#", 0) == 0 || t.rfind("def ", 0) == 0 || t.rfind("class ", 0) == 0 ||
+            t.rfind("function ", 0) == 0 || t.rfind("struct ", 0) == 0 || t.rfind("export ", 0) == 0 ||
+            t.rfind("async def ", 0) == 0 || t.rfind("public ", 0) == 0 || t.rfind("void ", 0) == 0) {
+            keep = true;
+        } else if (t.size() >= 3 && t[0] >= '1' && t[0] <= '9' && (t[1] == '.' || t[1] == ')') && t[2] == ' ') {
+            keep = true;
+        }
+        if (keep) {
+            std::string entry = utf8_safe_prefix_str(t, 96);
+            if (out.size() + entry.size() + 3 > max_chars) break;
+            if (!out.empty()) out += " | ";
+            out += entry;
+        }
+    }
+    return out;
+}
+
+// Seamlessly join continuation chunks by removing accidental boundary overlap / repeated phrases
+void stitch_text_chunks_seamlessly(std::string& acc, std::string_view next_raw) {
+    if (next_raw.empty()) return;
+    if (acc.empty()) {
+        acc.assign(next_raw);
+        return;
+    }
+    std::string_view next = next_raw;
+    const std::size_t max_ov = std::min<std::size_t>({acc.size(), next.size(), 320});
+    std::size_t best_ov = 0;
+    for (std::size_t len = max_ov; len >= 16; --len) {
+        if (acc.compare(acc.size() - len, len, next.data(), len) == 0) {
+            best_ov = len;
+            break;
+        }
+    }
+    if (best_ov > 0) {
+        next.remove_prefix(best_ov);
+    } else {
+        std::size_t last_nl = acc.find_last_of('\n');
+        std::string_view last_line = (last_nl == std::string::npos)
+            ? std::string_view(acc)
+            : std::string_view(acc).substr(last_nl + 1);
+        std::size_t first_nl = next.find('\n');
+        std::string_view first_line = (first_nl == std::string::npos) ? next : next.substr(0, first_nl);
+        std::string ll = trim_copy(last_line);
+        std::string fl = trim_copy(first_line);
+        if (ll.size() >= 14 && ll == fl) {
+            next = (first_nl == std::string::npos) ? std::string_view{} : next.substr(first_nl + 1);
+        }
+    }
+    acc.append(next);
+}
+
+std::string build_video_phase_beat(int ci, int total_chunks) {
+    if (total_chunks <= 1) return "smooth continuous motion";
+    const double ratio = static_cast<double>(ci) / static_cast<double>(std::max(1, total_chunks - 1));
+    if (ci == 0) {
+        return "opening moment, establishing framing, smooth natural camera motion beginning";
+    }
+    if (ci + 1 == total_chunks) {
+        return "final concluding motion, seamlessly resolving the ongoing action with steady camera and lighting";
+    }
+    if (ratio < 0.35) {
+        return "smoothly continuing the motion forward from the exact previous frame, steady subject pose and lighting";
+    }
+    if (ratio < 0.70) {
+        return "mid-sequence continuous development of the same unbroken shot, natural movement, identical environment and palette";
+    }
+    return "progressing naturally toward the closing phase of the same continuous take, matching lighting and camera flow";
+}
+
+} // namespace
+
+namespace {
+
+int estimate_prompt_tokens(std::string_view s) {
+    if (s.empty()) return 0;
+    std::size_t ascii_code = 0;
+    std::size_t non_ascii  = 0;
+    std::size_t punct      = 0;
+    for (unsigned char c : s) {
+        if (c >= 0x80) {
+            ++non_ascii;
+        } else {
+            ++ascii_code;
+            if (c == '{' || c == '}' || c == '(' || c == ')' || c == '[' || c == ']' ||
+                c == ';' || c == ':' || c == '<' || c == '>' || c == '=' || c == '.' ||
+                c == ',' || c == '/' || c == '\\' || c == '"' || c == '\'') {
+                ++punct;
+            }
+        }
+    }
+    // Conservative token estimate so prompt + max_tokens never overflows n_ctx (HTTP 400)
+    double est = static_cast<double>(ascii_code) * 0.34 +
+                 static_cast<double>(punct) * 0.35 +
+                 static_cast<double>(non_ascii) * 0.58;
+    return std::max(1, static_cast<int>(est) + 8);
+}
+
+bool is_code_heavy_text(std::string_view s) {
+    if (s.find("```") != std::string_view::npos) return true;
+    int signals = 0;
+    for (const char* kw : {"#include ", "import ", "def ", "class ", "function ",
+                           "namespace ", "struct ", "public ", "private ", "return ",
+                           "=>", "->", "::", "const ", "std::"}) {
+        if (s.find(kw) != std::string_view::npos) ++signals;
+    }
+    if (signals >= 2) return true;
+    std::size_t braces = 0;
+    std::size_t lines  = 0;
+    for (char c : s) {
+        if (c == '{' || c == '}' || c == ';') ++braces;
+        else if (c == '\n') ++lines;
+    }
+    return (lines >= 20 && braces >= 15);
+}
+
+bool is_semantic_boundary_line(std::string_view line) {
+    std::size_t i = 0;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+    std::string_view t = line.substr(i);
+    if (t.empty()) return false;
+    for (const char* pfx : {"def ", "async def ", "class ", "struct ", "enum ",
+                            "namespace ", "function ", "export function ", "export class ",
+                            "export default ", "public ", "private ", "protected ",
+                            "fn ", "func ", "sub ", "module ", "interface ", "type ",
+                            "# ", "## ", "### ", "// ===", "/* ===", "# ===", "--- File:"}) {
+        if (t.size() >= std::strlen(pfx) && t.substr(0, std::strlen(pfx)) == pfx) {
+            return true;
+        }
+    }
+    // Top-level C/C++/Java/JS function signatures starting at column 0
+    if (i == 0 && t.find('(') != std::string_view::npos &&
+        t.find(';') == std::string_view::npos &&
+        t.back() != ',' && t[0] != '/' && t[0] != '*' && t[0] != '#') {
+        return true;
+    }
+    return false;
+}
+
+std::string build_global_code_outline(std::string_view text, std::size_t max_bytes = 1200) {
+    std::vector<std::string> imports;
+    std::vector<std::string> symbols;
+    int line_no = 0;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t nl = text.find('\n', pos);
+        std::string_view line = (nl == std::string_view::npos)
+            ? text.substr(pos)
+            : text.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        ++line_no;
+
+        std::string trimmed = trim_copy(line);
+        if (!trimmed.empty()) {
+            if ((trimmed.starts_with("#include") || trimmed.starts_with("import ") ||
+                 trimmed.starts_with("from ") || trimmed.starts_with("using ")) &&
+                imports.size() < 8) {
+                imports.push_back(utf8_safe_prefix_str(trimmed, 72));
+            } else if (is_semantic_boundary_line(line) && symbols.size() < 36) {
+                symbols.push_back("L" + std::to_string(line_no) + ": " + utf8_safe_prefix_str(trimmed, 88));
+            }
+        }
+        if (nl == std::string_view::npos) break;
+        pos = nl + 1;
+    }
+
+    std::ostringstream out;
+    out << "Total: " << line_no << " lines (" << text.size() << " bytes)";
+    if (!imports.empty()) {
+        out << "\nImports/Includes: ";
+        for (std::size_t i = 0; i < imports.size(); ++i) {
+            if (i > 0) out << "; ";
+            out << imports[i];
+        }
+    }
+    if (!symbols.empty()) {
+        out << "\nStructure/Symbols:";
+        for (const auto& sym : symbols) {
+            out << "\n- " << sym;
+        }
+    }
+    return utf8_safe_prefix_str(out.str(), max_bytes);
+}
+
+std::string extract_user_goal_from_prompt(std::string_view prompt, std::size_t max_bytes = 480) {
+    // Capture short natural-language instructions before the first code block or after the last code block
+    std::string goal;
+    std::size_t first_fence = prompt.find("```");
+    if (first_fence != std::string_view::npos) {
+        std::string lead = trim_copy(prompt.substr(0, first_fence));
+        std::size_t last_fence = prompt.rfind("```");
+        std::string tail;
+        if (last_fence != std::string_view::npos && last_fence > first_fence) {
+            std::size_t after_nl = prompt.find('\n', last_fence);
+            if (after_nl != std::string_view::npos) {
+                tail = trim_copy(prompt.substr(after_nl + 1));
+            }
+        }
+        if (!lead.empty()) goal = utf8_safe_prefix_str(lead, max_bytes / 2);
+        if (!tail.empty()) {
+            if (!goal.empty()) goal += "\n";
+            goal += utf8_safe_prefix_str(tail, max_bytes / 2);
+        }
+    }
+    if (goal.empty()) {
+        // Take first 4 non-empty lines + last 3 non-empty lines if short instructions exist
+        std::size_t p = 0;
+        int taken = 0;
+        while (p < prompt.size() && taken < 4) {
+            std::size_t nl = prompt.find('\n', p);
+            std::string line = trim_copy(nl == std::string_view::npos ? prompt.substr(p) : prompt.substr(p, nl - p));
+            if (!line.empty()) {
+                if (!goal.empty()) goal += "\n";
+                goal += utf8_safe_prefix_str(line, 120);
+                ++taken;
+            }
+            if (nl == std::string_view::npos) break;
+            p = nl + 1;
+        }
+    }
+    return utf8_safe_prefix_str(trim_copy(goal), max_bytes);
+}
+
+struct SemanticChunk {
+    int start_line = 1;
+    int end_line   = 1;
+    std::string content;
+};
+
+std::vector<SemanticChunk> split_into_semantic_chunks(
+    std::string_view text,
+    std::size_t target_bytes,
+    int max_chunks = 24) {
+
+    std::vector<SemanticChunk> chunks;
+    if (text.empty()) return chunks;
+    target_bytes = std::max<std::size_t>(1200, target_bytes);
+
+    std::size_t pos = 0;
+    int cur_line = 1;
+    while (pos < text.size() && static_cast<int>(chunks.size()) < max_chunks) {
+        std::size_t remaining = text.size() - pos;
+        if (remaining <= target_bytes || static_cast<int>(chunks.size()) == max_chunks - 1) {
+            std::size_t end = (remaining <= target_bytes * 2) ? text.size() : std::min(text.size(), pos + target_bytes);
+            while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+            if (end <= pos) end = text.size();
+            std::string_view piece = text.substr(pos, end - pos);
+            int nl_cnt = static_cast<int>(std::count(piece.begin(), piece.end(), '\n'));
+            chunks.push_back(SemanticChunk{cur_line, cur_line + std::max(0, nl_cnt), std::string(piece)});
+            pos = end;
+            cur_line += nl_cnt;
+            continue;
+        }
+
+        std::size_t hard_end = std::min(text.size(), pos + target_bytes);
+        while (hard_end > pos && (static_cast<unsigned char>(text[hard_end]) & 0xC0) == 0x80) --hard_end;
+        std::size_t min_split = pos + (target_bytes * 65) / 100;
+
+        std::size_t best_semantic = 0;
+        std::size_t best_blank    = 0;
+        std::size_t best_nl       = 0;
+
+        std::size_t scan = min_split;
+        while (scan < hard_end) {
+            std::size_t nl = text.find('\n', scan);
+            if (nl == std::string_view::npos || nl >= hard_end) break;
+            std::size_t next_start = nl + 1;
+            best_nl = next_start;
+
+            std::size_t next_nl = text.find('\n', next_start);
+            std::string_view next_line = (next_nl == std::string_view::npos)
+                ? text.substr(next_start)
+                : text.substr(next_start, next_nl - next_start);
+            if (!next_line.empty() && next_line.back() == '\r') next_line.remove_suffix(1);
+
+            if (is_semantic_boundary_line(next_line)) {
+                best_semantic = next_start;
+            }
+            if (trim_copy(next_line).empty()) {
+                best_blank = next_start;
+            }
+            scan = next_start;
+        }
+
+        std::size_t split_at = best_semantic ? best_semantic
+                             : (best_blank ? best_blank
+                             : (best_nl ? best_nl : hard_end));
+        if (split_at <= pos) split_at = hard_end;
+
+        std::string_view piece = text.substr(pos, split_at - pos);
+        int nl_cnt = static_cast<int>(std::count(piece.begin(), piece.end(), '\n'));
+        int end_line = cur_line + std::max(0, nl_cnt - (piece.ends_with('\n') ? 1 : 0));
+        chunks.push_back(SemanticChunk{cur_line, end_line, std::string(piece)});
+        cur_line += nl_cnt;
+        pos = split_at;
+    }
+    return chunks;
+}
+
+std::string tail_lines_overlap(std::string_view text, int max_lines = 6, std::size_t max_bytes = 380) {
+    if (text.empty()) return {};
+    std::size_t end = text.size();
+    while (end > 0 && (text[end - 1] == '\n' || text[end - 1] == '\r')) --end;
+    if (end == 0) return {};
+    std::size_t pos = end;
+    int lines = 0;
+    while (pos > 0 && lines < max_lines) {
+        std::size_t prev = text.rfind('\n', pos - 1);
+        if (prev == std::string_view::npos) {
+            pos = 0;
+            break;
+        }
+        pos = prev + 1;
+        ++lines;
+        if (end - pos >= max_bytes) break;
+    }
+    return utf8_safe_suffix_str(std::string(text.substr(pos, end - pos)), max_bytes);
+}
+
+} // namespace
 
 std::string InferenceCoordinator::handle_chat_completion(
     const std::string& prompt,
@@ -1026,15 +1427,20 @@ std::string InferenceCoordinator::handle_chat_completion(
             }
         }
         effective_sys +=
-            "\n\n[LAIS Local Python Workspace & Isolated Virtual Environment]\n"
-            "You have an isolated Python virtual environment and working directory inside the LAIS folder "
-            "(working directory: LAIS/workspaces/" + effective_chat_id + ", extracted project files in ./project/).\n"
-            "Whenever you need to inspect files, run calculations, test/edit code, process data, or build archives, "
-            "output a <python_exec>...</python_exec> block containing pure Python code. "
-            "To install packages in this chat's venv, output <pip_install>package1 package2</pip_install>.\n"
-            "After you emit <python_exec> or <pip_install>, LAIS will execute it automatically and return stdout/stderr "
-            "and any created files so you can continue or deliver the final answer. "
-            "Only emit tool tags when you actually want LAIS to execute them; when done, give your final answer without tool tags.";
+            "\n\n[LAIS Local Workspace & Tasks Agent]\n"
+            "You are operating in Tasks (Workspace) mode with an isolated Python virtual environment and working directory "
+            "(working directory: LAIS/workspaces/" + effective_chat_id + ", extracted project files in ./project/, deliverables in ./output/).\n"
+            "Core Rules:\n"
+            "1. Do NOT reply with raw code-only dumps unless the user explicitly asks to see code. "
+            "Explain your analysis, findings, edits, and results in clear, natural prose in the user's language.\n"
+            "2. When the user uploads a project, archive, or dataset, proactively inspect ./project/, analyze structure/files, "
+            "run scripts or tests, and modify files inside the workspace using <python_exec>...</python_exec> "
+            "(or <pip_install>pkg1 pkg2</pip_install> if packages are needed).\n"
+            "3. When the user asks to package, compress, export, or return modified project/results as a file, "
+            "create the final ZIP archive (using Python's zipfile module) or output file inside ./output/ "
+            "so LAIS automatically provides a one-click download link in the chat.\n"
+            "4. When analyzing large source files (>150 lines) in ./project/, NEVER dump the whole file at once. First extract a compact file/function outline with line numbers, then inspect specific line ranges (~120-150 lines per step) while carrying architectural context forward.\n"
+            "5. Only emit <python_exec> or <pip_install> tags when executing a step; once finished, deliver a clean final summary without tool tags.";
     }
 
     std::vector<ChatTurn> history_turns;
@@ -1047,33 +1453,82 @@ std::string InferenceCoordinator::handle_chat_completion(
     static std::atomic<uint64_t> req_seq{0};
     uint64_t seq_val = req_seq.fetch_add(1, std::memory_order_relaxed);
 
-    auto call_llama_once = [&](const std::vector<ChatTurn>& extra_turns, std::string& out_think, std::string& out_reply) -> bool {
+    // VRAM-safe per-chunk token budget so KV cache stays within available VRAM
+    const bool tight_vram = use_low_vram_offload || (route.mem_before.vram_free_mb < 6144);
+    const int safe_chunk_tokens = (cfg_.vram_chunk_offload && tight_vram)
+        ? (reasoning_on ? 2048 : 1536)
+        : (reasoning_on ? 4096 : 2048);
+
+    auto call_llama_raw = [&](const std::string& sys_txt,
+                              const std::vector<ChatTurn>& hist,
+                              const std::string& user_txt,
+                              bool attach_img,
+                              const std::vector<ChatTurn>& extra_turns,
+                              int max_toks,
+                              bool enable_think,
+                              std::string& out_think,
+                              std::string& out_reply,
+                              std::string& out_finish_reason) -> bool {
+        out_think.clear();
+        out_reply.clear();
+        out_finish_reason.clear();
+
+        // Guard against HTTP 400 exceed_context_size_error by keeping prompt + max_tokens within active_llama_ctx_
+        const int live_ctx = std::max(1024, active_llama_ctx_);
+        const int min_gen_toks = std::min(384, std::max(128, live_ctx / 6));
+        const int prompt_budget_toks = std::max(512, live_ctx - min_gen_toks - 96);
+
+        int sys_toks = estimate_prompt_tokens(sys_txt);
+        int usr_toks = estimate_prompt_tokens(user_txt) + ((attach_img && has_image) ? 512 : 0);
+        int extra_toks = 0;
+        for (const auto& et : extra_turns) extra_toks += estimate_prompt_tokens(et.content);
+
+        // Trim oldest history turns first if total prompt would exceed live_ctx
+        std::vector<ChatTurn> fitted_hist;
+        int hist_budget = prompt_budget_toks - sys_toks - usr_toks - extra_toks;
+        if (hist_budget > 128 && !hist.empty()) {
+            int acc = 0;
+            for (int i = static_cast<int>(hist.size()) - 1; i >= 0; --i) {
+                int t = estimate_prompt_tokens(hist[static_cast<std::size_t>(i)].content);
+                if (acc + t > hist_budget) break;
+                acc += t;
+                fitted_hist.push_back(hist[static_cast<std::size_t>(i)]);
+            }
+            std::reverse(fitted_hist.begin(), fitted_hist.end());
+        }
+        int hist_toks = 0;
+        for (const auto& h : fitted_hist) hist_toks += estimate_prompt_tokens(h.content);
+
+        const int est_total_prompt = sys_toks + hist_toks + usr_toks + extra_toks;
+        const int avail_gen_toks = std::max(128, live_ctx - est_total_prompt - 64);
+        const int effective_max_toks = std::clamp(max_toks, 128, avail_gen_toks);
+
         std::ostringstream req_json;
         req_json << "{"
                  << "\"model\":\"" << json::escape(route.model_name) << "\","
                  << "\"stream\":false,"
-                 << "\"temperature\":" << (reasoning_on ? "0.6" : "0.7") << ","
-                 << "\"max_tokens\":" << (reasoning_on ? 4096 : 2048) << ","
-                 << "\"chat_template_kwargs\":{\"enable_thinking\":" << (reasoning_on ? "true" : "false") << "},"
+                 << "\"temperature\":" << (enable_think ? "0.6" : "0.7") << ","
+                 << "\"max_tokens\":" << effective_max_toks << ","
+                 << "\"chat_template_kwargs\":{\"enable_thinking\":" << (enable_think ? "true" : "false") << "},"
                  << "\"messages\":["
-                 << "{\"role\":\"system\",\"content\":\"" << json::escape(effective_sys) << "\"},";
+                 << "{\"role\":\"system\",\"content\":\"" << json::escape(sys_txt) << "\"},";
 
-        for (const auto& turn : history_turns) {
+        for (const auto& turn : fitted_hist) {
             req_json << "{\"role\":\"" << json::escape(turn.role) << "\","
                      << "\"content\":\"" << json::escape(turn.content) << "\"},";
         }
 
-        if (has_image) {
+        if (attach_img && has_image) {
             std::string data_uri = image_base64;
             if (data_uri.find("data:image") == std::string::npos) {
                 data_uri = "data:image/jpeg;base64," + data_uri;
             }
             req_json << "{\"role\":\"user\",\"content\":["
-                     << "{\"type\":\"text\",\"text\":\"" << json::escape(effective_prompt) << "\"},"
+                     << "{\"type\":\"text\",\"text\":\"" << json::escape(user_txt) << "\"},"
                      << "{\"type\":\"image_url\",\"image_url\":{\"url\":\"" << json::escape(data_uri) << "\"}}"
                      << "]}";
         } else {
-            req_json << "{\"role\":\"user\",\"content\":\"" << json::escape(effective_prompt) << "\"}";
+            req_json << "{\"role\":\"user\",\"content\":\"" << json::escape(user_txt) << "\"}";
         }
 
         for (const auto& et : extra_turns) {
@@ -1084,17 +1539,18 @@ std::string InferenceCoordinator::handle_chat_completion(
 
         std::string raw_resp;
         const std::string req_payload = req_json.str();
-        if (!local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", req_payload, 600, raw_resp)) {
+        bool http_ok = local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", req_payload, 600, raw_resp);
+        if (!http_ok && raw_resp.empty()) {
             fs::path req_file = fs::path(cfg_.cache_dir) / "tmp" /
                                 ("llama_req_" + std::to_string(get_current_pid()) + "_" +
                                  std::to_string(seq_val) + ".json");
             write_file_atomic(req_file, req_payload, 0600);
 
             std::string url = "http://127.0.0.1:" + std::to_string(cfg_.llama_port) + "/v1/chat/completions";
-            std::string curl_cmd = "curl --fail --silent --show-error --max-time 600 "
-                                   "-H 'Content-Type: application/json' "
+            std::string curl_cmd = "curl --silent --max-time 600 "
+                                   "-H " + shell_quote("Content-Type: application/json") + " "
                                    "--data-binary @" + shell_quote(req_file.string()) + " " +
-                                   shell_quote(url) + " 2>&1";
+                                   shell_quote(url) + null_stderr_redirect();
             raw_resp = capture_cmd(curl_cmd);
             std::error_code ec;
             fs::remove(req_file, ec);
@@ -1104,9 +1560,18 @@ std::string InferenceCoordinator::handle_chat_completion(
         std::string reasoning_txt;
         std::string content_txt;
         json::Value parsed = json::parse(raw_resp);
+        if (const json::Value* err_obj = parsed.get("error"); err_obj != nullptr) {
+            std::string err_msg = err_obj->is_object()
+                ? err_obj->get_string("message", "llama-server error")
+                : err_obj->as_string();
+            log_warn("llama-server returned error: " + err_msg);
+            out_finish_reason = "error:" + err_msg;
+            return false;
+        }
         if (const json::Value* choices = parsed.get("choices"); choices && choices->is_array()) {
             const auto& arr = std::get<json::Array>(choices->v);
             if (!arr.empty() && arr[0].is_object()) {
+                out_finish_reason = arr[0].get_string("finish_reason", "");
                 if (const json::Value* msg = arr[0].get("message"); msg && msg->is_object()) {
                     reasoning_txt = trim_copy(msg->get_string("reasoning_content", ""));
                     content_txt   = msg->get_string("content", "");
@@ -1114,7 +1579,12 @@ std::string InferenceCoordinator::handle_chat_completion(
             }
         }
         if (content_txt.empty() && reasoning_txt.empty()) {
-            content_txt = parsed.get_string("content", raw_resp);
+            if (!parsed.is_object()) {
+                log_warn("llama-server returned non-JSON response: " + utf8_safe_prefix_str(raw_resp, 240));
+                out_finish_reason = "error:non_json";
+                return false;
+            }
+            content_txt = parsed.get_string("content", "");
         }
 
         std::string inline_thinking;
@@ -1136,6 +1606,176 @@ std::string InferenceCoordinator::handle_chat_completion(
         return !out_reply.empty();
     };
 
+    // 1. Context-Aware Structure-Splitting Code & Long-Text Chunked Map-Reduce (tied to active_llama_ctx_)
+    const int live_ctx_for_chunk = std::max(1024, active_llama_ctx_);
+    const bool code_heavy_input = is_code_heavy_text(effective_prompt);
+    const int sys_est_toks = estimate_prompt_tokens(effective_sys);
+    const int single_pass_tok_budget = std::max(450, (live_ctx_for_chunk * 58) / 100 - sys_est_toks);
+    const int prompt_est_toks = estimate_prompt_tokens(effective_prompt);
+    const std::size_t byte_trigger = code_heavy_input
+        ? static_cast<std::size_t>(std::max(2400, live_ctx_for_chunk * 3 / 2))
+        : static_cast<std::size_t>(std::max(3200, live_ctx_for_chunk * 2));
+
+    if (!has_image && (prompt_est_toks > single_pass_tok_budget ||
+                       (cfg_.vram_chunk_offload && effective_prompt.size() > byte_trigger))) {
+        fs::path in_chunk_dir = fs::path(cfg_.vram_chunks_dir) /
+            ("txt_in_" + std::to_string(get_current_pid()) + "_" + std::to_string(seq_val));
+        struct ChunkDirCleanup {
+            fs::path dir;
+            ~ChunkDirCleanup() { std::error_code ec; fs::remove_all(dir, ec); }
+        } in_cleanup{in_chunk_dir};
+        std::error_code ec;
+        fs::create_directories(in_chunk_dir, ec);
+
+        // Compute per-chunk byte budget from live n_ctx so every chunk leaves ample room for outline + rolling context + output
+        const std::size_t target_chunk_bytes = code_heavy_input
+            ? static_cast<std::size_t>(std::clamp(live_ctx_for_chunk * 5 / 4, 1600, 9000))
+            : static_cast<std::size_t>(std::clamp(live_ctx_for_chunk * 7 / 4, 2200, 12000));
+
+        const std::string user_goal = extract_user_goal_from_prompt(effective_prompt, 450);
+        const std::string global_outline = build_global_code_outline(effective_prompt, live_ctx_for_chunk <= 2048 ? 650 : 1100);
+        write_file_atomic(in_chunk_dir / "global_outline.txt", global_outline, 0600);
+
+        const std::vector<SemanticChunk> chunks = split_into_semantic_chunks(effective_prompt, target_chunk_bytes, 24);
+        std::vector<fs::path> digest_files;
+        std::string rolling_ctx;
+        std::string prev_overlap;
+        const std::size_t rolling_cap = (live_ctx_for_chunk <= 2048) ? 750 : 1200;
+        const int digest_max_toks = (live_ctx_for_chunk <= 2048) ? 384 : 640;
+
+        for (std::size_t cidx = 0; cidx < chunks.size(); ++cidx) {
+            generation_checkpoint();
+            const auto& ck = chunks[cidx];
+            fs::path cpath = in_chunk_dir / ("in_chunk_" + std::to_string(cidx) + ".txt");
+            write_file_atomic(cpath, ck.content, 0600);
+
+            set_active_badge(std::string(code_heavy_input ? "Code analysis part " : "Chunked analysis part ") +
+                             std::to_string(cidx + 1) + "/" + std::to_string(chunks.size()) +
+                             " (L" + std::to_string(ck.start_line) + "-" + std::to_string(ck.end_line) + ")...");
+
+            std::ostringstream chunk_prompt;
+            if (!user_goal.empty()) {
+                chunk_prompt << "[User Request Goal]:\n" << user_goal << "\n\n";
+            }
+            if (!global_outline.empty()) {
+                chunk_prompt << "[Global Code/Document Map (Full Context)]:\n" << global_outline << "\n\n";
+            }
+            if (!rolling_ctx.empty()) {
+                chunk_prompt << "[Rolling Context From Prior Parts (Preserve cross-part symbols, state & findings)]:\n"
+                             << rolling_ctx << "\n\n";
+            }
+            if (!prev_overlap.empty()) {
+                chunk_prompt << "[Boundary Overlap From End of Previous Part]:\n" << prev_overlap << "\n\n";
+            }
+            chunk_prompt << "[Current Part " << (cidx + 1) << "/" << chunks.size()
+                         << " (Lines " << ck.start_line << "-" << ck.end_line << ")]:\n"
+                         << ck.content;
+
+            const std::string chunk_sys = code_heavy_input
+                ? "You are analyzing a large codebase section-by-section within a strict context/VRAM budget. "
+                  "Use the Global Code Map and Rolling Context to track cross-function calls, shared state, types, and bugs across parts. "
+                  "For this part, concisely report: (1) key symbols/functions and their roles, (2) dependencies/interactions with other parts, "
+                  "and (3) exact line-referenced findings, bugs, or answers relevant to the User Request Goal."
+                : "You are processing sequential parts of a large document within a strict context/VRAM budget. "
+                  "Use the Global Map and Rolling Context to preserve entity names, references, and narrative continuity across parts. "
+                  "Extract key facts, decisions, and details relevant to the User Request Goal concisely.";
+
+            std::string ct, cr, cfr;
+            call_llama_raw(chunk_sys, {}, chunk_prompt.str(), false, {}, digest_max_toks, false, ct, cr, cfr);
+            if (cr.empty()) {
+                cr = "(Part " + std::to_string(cidx + 1) + " lines " + std::to_string(ck.start_line) + "-" +
+                     std::to_string(ck.end_line) + ": " + utf8_safe_prefix_str(trim_copy(ck.content), 240) + ")";
+            }
+            fs::path dpath = in_chunk_dir / ("in_digest_" + std::to_string(cidx) + ".txt");
+            write_file_atomic(dpath, cr, 0600);
+            digest_files.push_back(dpath);
+
+            std::string step_brief = "[Part " + std::to_string(cidx + 1) + " L" + std::to_string(ck.start_line) +
+                                     "-" + std::to_string(ck.end_line) + "] " + utf8_safe_prefix_str(trim_copy(cr), 300);
+            if (!rolling_ctx.empty()) rolling_ctx += "\n";
+            rolling_ctx += step_brief;
+            if (rolling_ctx.size() > rolling_cap) {
+                rolling_ctx = utf8_safe_suffix_str(rolling_ctx, rolling_cap);
+            }
+            write_file_atomic(in_chunk_dir / "rolling_context.txt", rolling_ctx, 0600);
+            prev_overlap = tail_lines_overlap(ck.content, 6, 360);
+        }
+
+        auto build_merged_digest = [&](const std::vector<fs::path>& files) -> std::string {
+            std::ostringstream m;
+            m << "[Context-Aware Chunked " << (code_heavy_input ? "Code" : "Document")
+              << " Analysis (" << chunks.size() << " parts)]\n";
+            if (!global_outline.empty()) {
+                m << "\n[Global Structure Map]\n" << global_outline << "\n";
+            }
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                m << "\n--- Section " << (i + 1) << " ---\n" << read_file_bytes(files[i]) << "\n";
+            }
+            if (!user_goal.empty()) {
+                m << "\n[Original User Request Goal]\n" << user_goal << "\n";
+            }
+            return m.str();
+        };
+
+        std::string merged_prompt = build_merged_digest(digest_files);
+
+        // Hierarchical reduce pass if combined digests still exceed the single-pass token budget
+        if (estimate_prompt_tokens(merged_prompt) > single_pass_tok_budget && digest_files.size() > 3) {
+            std::vector<fs::path> reduced_files;
+            const std::size_t group_sz = 4;
+            for (std::size_t g = 0; g < digest_files.size(); g += group_sz) {
+                generation_checkpoint();
+                std::ostringstream grp;
+                grp << "[User Goal]: " << user_goal << "\n\n";
+                for (std::size_t j = g; j < std::min(digest_files.size(), g + group_sz); ++j) {
+                    grp << "--- Part " << (j + 1) << " ---\n" << read_file_bytes(digest_files[j]) << "\n";
+                }
+                std::string rt, rr, rfr;
+                call_llama_raw(
+                    "Consolidate these sequential part analyses into one crisp, lossless summary preserving all symbol names, line numbers, cross-part dependencies, and findings.",
+                    {}, grp.str(), false, {}, digest_max_toks, false, rt, rr, rfr);
+                fs::path rpath = in_chunk_dir / ("in_reduce_" + std::to_string(reduced_files.size()) + ".txt");
+                write_file_atomic(rpath, rr.empty() ? utf8_safe_prefix_str(grp.str(), 1200) : rr, 0600);
+                reduced_files.push_back(rpath);
+            }
+            merged_prompt = build_merged_digest(reduced_files);
+        }
+
+        effective_prompt = std::move(merged_prompt);
+        route.reason += " • Context-aware " + std::string(code_heavy_input ? "code" : "text") +
+                        " chunking (" + std::to_string(chunks.size()) + " parts, n_ctx=" +
+                        std::to_string(live_ctx_for_chunk) + ").";
+        set_active_badge(route.model_name);
+    }
+
+    auto call_llama_once = [&](const std::vector<ChatTurn>& extra_turns,
+                               std::string& out_think,
+                               std::string& out_reply,
+                               std::string& out_finish_reason) -> bool {
+        if (call_llama_raw(effective_sys, history_turns, effective_prompt, true,
+                           extra_turns, safe_chunk_tokens, reasoning_on,
+                           out_think, out_reply, out_finish_reason)) {
+            return true;
+        }
+        // Auto-recover if llama-server exited or returned a context-size overflow after Python output
+        log_warn("Retrying llama-server inference with compacted context (" + out_finish_reason + ")...");
+        ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, use_low_vram_offload, computed_ngl);
+        std::vector<ChatTurn> slim_hist;
+        if (history_turns.size() > 2) {
+            slim_hist.assign(history_turns.end() - 2, history_turns.end());
+        } else {
+            slim_hist = history_turns;
+        }
+        std::vector<ChatTurn> slim_extra;
+        std::size_t start_e = extra_turns.size() > 2 ? extra_turns.size() - 2 : 0;
+        for (std::size_t i = start_e; i < extra_turns.size(); ++i) {
+            slim_extra.push_back(ChatTurn{extra_turns[i].role, utf8_safe_prefix_str(extra_turns[i].content, 2400)});
+        }
+        return call_llama_raw(effective_sys, slim_hist, utf8_safe_prefix_str(effective_prompt, 4000), false,
+                              slim_extra, std::min(safe_chunk_tokens, 2048), false,
+                              out_think, out_reply, out_finish_reason);
+    };
+
     std::vector<ChatTurn> agent_turns;
     std::string final_thinking;
     std::string clean_reply;
@@ -1144,62 +1784,214 @@ std::string InferenceCoordinator::handle_chat_completion(
         final_thinking = workspace_notice;
     }
 
-    const int max_agent_steps = active_python_mode ? 6 : 1;
+    auto is_priority_deliverable = [](const std::string& name) -> bool {
+        std::string low = to_lower_ascii(name);
+        return low.ends_with(".zip") || low.ends_with(".tar.gz") || low.ends_with(".tgz") ||
+               low.ends_with(".pdf") || low.ends_with(".docx") || low.ends_with(".xlsx") ||
+               low.ends_with(".pptx") || low.ends_with(".csv") || low.ends_with(".png") ||
+               low.ends_with(".mp4") || low.ends_with(".webm") || low.ends_with(".mp3");
+    };
+
+    const std::string safe_secret_sid = ChatStore::sanitize_id(secret_session_id).empty() ? "ephemeral" : ChatStore::sanitize_id(secret_session_id);
+    const int max_agent_steps = active_python_mode ? 8 : 1;
+    std::string last_finish_reason;
+    std::string last_exec_obs;
+    bool executed_any_tool = false;
     for (int step = 0; step < max_agent_steps; ++step) {
         generation_checkpoint();
-        std::string step_think, step_reply;
-        call_llama_once(agent_turns, step_think, step_reply);
+        if (step > 0) {
+            ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, use_low_vram_offload, computed_ngl);
+        }
+        std::string step_think, step_reply, step_fr;
+        bool step_ok = call_llama_once(agent_turns, step_think, step_reply, step_fr);
+        last_finish_reason = step_fr;
         if (!step_think.empty()) {
             if (!final_thinking.empty()) final_thinking += "\n\n";
             final_thinking += step_think;
         }
-        clean_reply = step_reply;
+        if (step_ok && !step_reply.empty()) {
+            clean_reply = step_reply;
+        } else if (executed_any_tool) {
+            // Never overwrite or drop valid Python execution results if follow-up LLM step failed
+            clean_reply = "워크스페이스 파이썬 작업을 실행했습니다.\n\n" + utf8_safe_prefix_str(last_exec_obs, 2000);
+            break;
+        }
 
-        if (!active_python_mode || step + 1 >= max_agent_steps) break;
+        if (!active_python_mode) break;
 
         std::string pip_req = extract_xml_tag_block(step_reply, "pip_install");
         std::string py_code = extract_xml_tag_block(step_reply, "python_exec");
+        if (pip_req.empty() && py_code.empty() && !step_think.empty()) {
+            // Fallback: some reasoning models emit <python_exec> inside <think>
+            std::string t_pip = extract_xml_tag_block(step_think, "pip_install");
+            std::string t_py  = extract_xml_tag_block(step_think, "python_exec");
+            if (!t_pip.empty() || !t_py.empty()) {
+                pip_req = std::move(t_pip);
+                py_code = std::move(t_py);
+            }
+        }
         if (pip_req.empty() && py_code.empty()) break;
 
+        executed_any_tool = true;
+        touch_activity();
         std::ostringstream obs;
         if (!pip_req.empty()) {
-            set_active_badge("Python pip install (" + effective_chat_id + ")");
+            set_active_badge("Workspace pip install (" + effective_chat_id + ")");
             std::string pip_out;
             bool pok = run_pip_command(cfg_, effective_chat_id, "install " + pip_req, pip_out);
-            obs << "[pip install " << pip_req << "] (" << (pok ? "ok" : "error") << "):\n" << pip_out << "\n";
+            touch_activity();
+            std::string pip_brief = utf8_safe_prefix_str(pip_out, 1200);
+            obs << "[pip install " << pip_req << "] (" << (pok ? "ok" : "error") << "):\n" << pip_brief << "\n";
             if (!final_thinking.empty()) final_thinking += "\n\n";
-            final_thinking += "[Python venv pip install " + pip_req + "]\n" + pip_out.substr(0, 1200);
+            final_thinking += "[Workspace pip install " + pip_req + "]\n" + pip_brief;
         }
         if (!py_code.empty()) {
-            set_active_badge("Running Python in venv (" + effective_chat_id + ")");
+            set_active_badge("Running workspace task (" + effective_chat_id + ")");
             PythonExecResult py_res = execute_python_in_chat_venv(cfg_, effective_chat_id, py_code, 120);
-            obs << "[Python Execution Exit Code: " << py_res.exit_code << "]\n";
-            if (!py_res.stdout_text.empty()) obs << "STDOUT:\n" << py_res.stdout_text << "\n";
-            if (!py_res.stderr_text.empty()) obs << "STDERR:\n" << py_res.stderr_text << "\n";
+            touch_activity();
+            obs << "[Workspace Execution Exit Code: " << py_res.exit_code << "]\n";
+            if (!py_res.stdout_text.empty()) {
+                obs << "STDOUT:\n" << utf8_safe_prefix_str(py_res.stdout_text, 3000) << "\n";
+            }
+            if (!py_res.stderr_text.empty()) {
+                obs << "STDERR:\n" << utf8_safe_prefix_str(py_res.stderr_text, 1500) << "\n";
+            }
             if (!py_res.created_files.empty()) {
                 obs << "Created/Modified Files in Workspace:\n";
+                bool has_priority = is_priority_deliverable(latest_artifact_download);
                 for (const auto& cf : py_res.created_files) {
                     obs << "  - " << cf << "\n";
-                    // Publish generated artifacts to media_out_dir for one-click download
                     std::error_code ec;
                     fs::path src_f = fs::path(py_res.workspace_dir) / cf;
                     if (fs::exists(src_f, ec) && fs::is_regular_file(src_f, ec)) {
-                        std::string pub_name = "ws_" + effective_chat_id + "_" + src_f.filename().string();
-                        fs::copy_file(src_f, fs::path(cfg_.media_out_dir) / pub_name,
+                        std::string fname_only = src_f.filename().string();
+                        bool cur_prio = is_priority_deliverable(fname_only);
+                        std::string pub_name = "ws_" + effective_chat_id + "_" + fname_only;
+                        fs::path dest_dir = secret_mode ? secret_session_dir(cfg_, safe_secret_sid) : fs::path(cfg_.media_out_dir);
+                        fs::create_directories(dest_dir, ec);
+                        fs::copy_file(src_f, dest_dir / pub_name,
                                       fs::copy_options::overwrite_existing, ec);
-                        if (!ec) latest_artifact_download = "/media/" + pub_name + "?download=1";
+                        if (!ec && (cur_prio || !has_priority || latest_artifact_download.empty())) {
+                            latest_artifact_download = secret_mode
+                                ? ("/media/secret/" + safe_secret_sid + "/" + pub_name + "?download=1")
+                                : ("/media/" + pub_name + "?download=1");
+                            if (cur_prio) has_priority = true;
+                        }
                     }
                 }
             }
             if (!final_thinking.empty()) final_thinking += "\n\n";
-            final_thinking += "[Python Exec Step " + std::to_string(step + 1) + " (exit " +
+            final_thinking += "[Workspace Task Step " + std::to_string(step + 1) + " (exit " +
                               std::to_string(py_res.exit_code) + ")]\n" + py_code + "\n---\n" +
                               (py_res.stdout_text.empty() ? py_res.stderr_text : py_res.stdout_text);
         }
 
+        last_exec_obs = obs.str();
         set_active_badge(route.model_name);
-        agent_turns.push_back(ChatTurn{"assistant", step_reply});
-        agent_turns.push_back(ChatTurn{"user", obs.str() + "\nContinue with the task or provide the final answer to the user."});
+        agent_turns.push_back(ChatTurn{"assistant", utf8_safe_prefix_str(step_reply, 2400)});
+        const bool is_last_step = (step + 1 >= max_agent_steps);
+        agent_turns.push_back(ChatTurn{"user",
+            last_exec_obs + (is_last_step
+                ? "\nYou have reached the final step. Do NOT emit <python_exec> or <pip_install> tags. Provide a clear, complete final summary of the results to the user in their language."
+                : "\nContinue with the next workspace step if needed, or provide the clear final answer to the user without tool tags.")});
+        // Keep agent_turns bounded to the latest 6 messages (3 step pairs) so llama-server n_ctx never overflows
+        if (agent_turns.size() > 6) {
+            agent_turns.erase(agent_turns.begin(), agent_turns.begin() + static_cast<std::ptrdiff_t>(agent_turns.size() - 6));
+        }
+
+        if (is_last_step) {
+            ensure_llama_server_locked(route.model_path, route.aux_model_path, route.model_name, use_low_vram_offload, computed_ngl);
+            std::string fin_think, fin_reply, fin_fr;
+            if (call_llama_once(agent_turns, fin_think, fin_reply, fin_fr) && !fin_reply.empty()) {
+                if (!fin_think.empty()) {
+                    if (!final_thinking.empty()) final_thinking += "\n\n";
+                    final_thinking += fin_think;
+                }
+                clean_reply = fin_reply;
+                last_finish_reason = fin_fr;
+            } else {
+                clean_reply = "워크스페이스 파이썬 작업을 완료했습니다.\n\n" + utf8_safe_prefix_str(last_exec_obs, 2000);
+            }
+            break;
+        }
+    }
+    if (executed_any_tool) {
+        std::string stripped = strip_xml_tool_tags(clean_reply);
+        if (!stripped.empty()) {
+            clean_reply = std::move(stripped);
+        } else if (!last_exec_obs.empty()) {
+            clean_reply = "워크스페이스 파이썬 작업을 실행했습니다.\n\n" + utf8_safe_prefix_str(last_exec_obs, 2000);
+        }
+    }
+
+    // 2. VRAM-safe Large Output Chunked Continuation & Temp-File Stitch (when finish_reason == "length")
+    if (cfg_.vram_chunk_offload && last_finish_reason == "length" && !clean_reply.empty()) {
+        fs::path out_chunk_dir = fs::path(cfg_.vram_chunks_dir) /
+            ("txt_out_" + std::to_string(get_current_pid()) + "_" + std::to_string(seq_val));
+        struct OutChunkCleanup {
+            fs::path dir;
+            ~OutChunkCleanup() { std::error_code ec; fs::remove_all(dir, ec); }
+        } out_cleanup{out_chunk_dir};
+        std::error_code ec;
+        fs::create_directories(out_chunk_dir, ec);
+
+        std::vector<fs::path> out_chunks;
+        fs::path c0 = out_chunk_dir / "out_chunk_0.txt";
+        write_file_atomic(c0, clean_reply, 0600);
+        out_chunks.push_back(c0);
+
+        const std::string goal_brief = utf8_safe_prefix_str(trim_copy(effective_prompt), 600);
+        std::string rolling_outline = extract_continuity_outline(clean_reply, 420);
+        write_file_atomic(out_chunk_dir / "continuity_state.txt", rolling_outline, 0600);
+
+        std::string prev_tail = clean_reply;
+        for (int ci = 1; ci <= 5 && last_finish_reason == "length"; ++ci) {
+            generation_checkpoint();
+            set_active_badge("Chunked output continuation (" + std::to_string(ci + 1) + ") [Context Carry-Over]...");
+            std::string tail_snippet = utf8_safe_suffix_str(prev_tail, 900);
+            std::ostringstream cont_prompt;
+            cont_prompt << "Continue the exact same response seamlessly from the very last character below. "
+                        << "Maintain identical language, tone, formatting, variable/symbol names, and logical flow. "
+                        << "Do NOT repeat any already-written text or add transition meta-commentary.\n\n"
+                        << "[Original Task Goal]:\n" << goal_brief << "\n\n";
+            if (!rolling_outline.empty()) {
+                cont_prompt << "[Already Completed Sections/Symbols (Stay consistent, do NOT repeat)]:\n"
+                            << rolling_outline << "\n\n";
+            }
+            cont_prompt << "[Exact Previous Ending (Continue immediately after)]:\n" << tail_snippet;
+
+            std::string cont_think, cont_reply, cont_fr;
+            bool ok = call_llama_raw(
+                effective_sys,
+                {},
+                cont_prompt.str(),
+                false, {}, safe_chunk_tokens, false, cont_think, cont_reply, cont_fr);
+            if (!ok || cont_reply.empty()) break;
+            fs::path ck = out_chunk_dir / ("out_chunk_" + std::to_string(ci) + ".txt");
+            write_file_atomic(ck, cont_reply, 0600);
+            out_chunks.push_back(ck);
+
+            std::string new_outline = extract_continuity_outline(cont_reply, 320);
+            if (!new_outline.empty()) {
+                if (!rolling_outline.empty()) rolling_outline += " | ";
+                rolling_outline += new_outline;
+                if (rolling_outline.size() > 900) {
+                    rolling_outline = utf8_safe_suffix_str(rolling_outline, 900);
+                }
+                write_file_atomic(out_chunk_dir / "continuity_state.txt", rolling_outline, 0600);
+            }
+            prev_tail = cont_reply;
+            last_finish_reason = cont_fr;
+        }
+        if (out_chunks.size() > 1) {
+            std::string stitched;
+            for (const auto& ck : out_chunks) {
+                stitch_text_chunks_seamlessly(stitched, read_file_bytes(ck));
+            }
+            clean_reply = std::move(stitched);
+            route.reason += " • VRAM-safe context-aware continuation (" + std::to_string(out_chunks.size()) + " chunks seamlessly stitched).";
+        }
+        set_active_badge(route.model_name);
     }
 
     std::string dl_filename;
@@ -1217,13 +2009,19 @@ std::string InferenceCoordinator::handle_chat_completion(
             route.selected_tier, route.model_name, route.reason,
             "", download_url, "text");
         MemoryStore::record_interaction(cfg_, saved_chat_id, "chat", prompt, clean_reply);
+        if (web_search_on && !rag_context.empty()) {
+            MemoryStore::ingest_web_search_knowledge(cfg_, prompt, rag_context, clean_reply);
+        }
     } else {
-        (void)secret_session_id;
+        download_url = latest_artifact_download;
     }
 
+    trim_child_process_working_set(llama_pid_);
+    trim_process_memory();
     MemoryStats mem_after = query_memory_stats_sync();
-    if (mem_after.dram_used_pct >= 75) {
+    if (mem_after.dram_used_pct >= 65) {
         purge_dram_and_pagecache(cfg_.models_dir);
+        mem_after = query_memory_stats_sync();
     }
     {
         std::lock_guard<std::mutex> slk(state_mu_);
@@ -1298,21 +2096,6 @@ std::string InferenceCoordinator::handle_image_generation(
     bool was_translated = false;
     std::string effective_prompt = translate_media_prompt_to_english_locked(prompt, uncensored, was_translated);
     if (!uncensored && was_translated && contains_explicit_nsfw_intent(effective_prompt)) {
-        std::string msg = "🛡️ [검열 모드 안내] 현재 '검열 모드 (일반)' 상태이므로 성인/노출(NSFW) 영상 생성이 차단되었습니다. "
-                          "무검열 생성을 원하시면 입력창 아래의 '🛡️ 검열 모드 (일반)' 버튼을 눌러 '🔓 무검열 모드'로 전환한 뒤 다시 실행해 주세요.";
-        std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
-            cfg_, chat_id, prompt, attached_name, msg, "",
-            route.selected_tier, "Safe Mode Content Filter", "Blocked explicit NSFW translated prompt in Safe Mode",
-            "", "", "text");
-        std::ostringstream out;
-        out << "{\"ok\":true,\"chat_id\":\"" << json::escape(saved_chat_id) << "\","
-            << "\"kind\":\"text\",\"thinking\":\"\",\"reply\":\"" << json::escape(msg) << "\","
-            << "\"selected_tier\":\"" << json::escape(route.selected_tier) << "\","
-            << "\"selected_model\":\"Safe Mode Content Filter\","
-            << "\"routing_reason\":\"Blocked explicit NSFW translated prompt in Safe Mode\"}";
-        return out.str();
-    }
-    if (!uncensored && was_translated && contains_explicit_nsfw_intent(effective_prompt)) {
         std::string msg = "🛡️ [검열 모드 안내] 현재 '검열 모드 (일반)' 상태이므로 성인/노출(NSFW) 이미지 생성이 차단되었습니다. "
                           "무검열 생성을 원하시면 입력창 아래의 '🛡️ 검열 모드 (일반)' 버튼을 눌러 '🔓 무검열 모드'로 전환한 뒤 다시 실행해 주세요.";
         std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
@@ -1373,8 +2156,15 @@ std::string InferenceCoordinator::handle_image_generation(
     const int alignment = family == "flux3" ? 32 : 16;
     const int max_w = static_cast<int>(profile.get_int("max_width", 1024));
     const int max_h = static_cast<int>(profile.get_int("max_height", 1024));
-    const int safe_w = ((std::clamp(width, 512, max_w) + alignment - 1) / alignment) * alignment;
-    const int safe_h = ((std::clamp(height, 512, max_h) + alignment - 1) / alignment) * alignment;
+    const int target_w = ((std::clamp(width, 512, 2048) + alignment - 1) / alignment) * alignment;
+    const int target_h = ((std::clamp(height, 512, 2048) + alignment - 1) / alignment) * alignment;
+    const int vram_cap_w = (cfg_.vram_chunk_offload && route.mem_before.vram_free_mb > 0 && route.mem_before.vram_free_mb < 6000)
+        ? std::min(max_w, 768) : max_w;
+    const int vram_cap_h = (cfg_.vram_chunk_offload && route.mem_before.vram_free_mb > 0 && route.mem_before.vram_free_mb < 6000)
+        ? std::min(max_h, 768) : max_h;
+    const int safe_w = ((std::clamp(target_w, 512, vram_cap_w) + alignment - 1) / alignment) * alignment;
+    const int safe_h = ((std::clamp(target_h, 512, vram_cap_h) + alignment - 1) / alignment) * alignment;
+    const bool staged_upscale = cfg_.vram_chunk_offload && (target_w > safe_w || target_h > safe_h);
     const int safe_steps = steps <= 0 ? static_cast<int>(profile.get_int("steps", 28)) : std::clamp(steps, 8, 60);
     const double cfg_scale = profile_number(profile, "cfg_scale", 1.0);
     std::string neg_prompt = "blurry, low quality, deformed, disfigured, watermark";
@@ -1387,7 +2177,28 @@ std::string InferenceCoordinator::handle_image_generation(
     fs::path out_dir_eff = secret_mode ? secret_session_dir(cfg_, safe_secret_sid) : fs::path(cfg_.media_out_dir);
     { std::error_code mk_ec; fs::create_directories(out_dir_eff, mk_ec); }
     const fs::path out_file = out_dir_eff / filename;
-    set_active_badge("Running image generator (" + route.selected_tier + ")");
+
+    struct ImgChunkDirGuard {
+        fs::path dir;
+        ~ImgChunkDirGuard() {
+            if (!dir.empty()) {
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+            }
+        }
+    } img_stage_guard;
+
+    fs::path gen_target = out_file;
+    if (staged_upscale) {
+        img_stage_guard.dir = fs::path(cfg_.vram_chunks_dir) / ("img_" + std::to_string(std::time(nullptr)) + "_" + std::to_string(eff_seed % 10000));
+        std::error_code mk_ec;
+        fs::create_directories(img_stage_guard.dir, mk_ec);
+        gen_target = img_stage_guard.dir / "stage1_base.png";
+    }
+
+    set_active_badge(staged_upscale
+        ? ("Running image generator [Stage 1/2 VRAM-Safe Base] (" + route.selected_tier + ")")
+        : ("Running image generator (" + route.selected_tier + ")"));
     std::ostringstream cmd;
     cmd << shell_quote(sd_bin.string()) << " --diffusion-model " << shell_quote(chosen_unet.string())
         << " --vae " << shell_quote(vae.string());
@@ -1400,7 +2211,7 @@ std::string InferenceCoordinator::handle_image_generation(
     cmd << " -p " << shell_quote(generator_prompt) << " -n " << shell_quote(neg_prompt)
         << " --cfg-scale " << cfg_scale << " --sampling-method euler --seed " << eff_seed
         << " -W " << safe_w << " -H " << safe_h << " --steps " << safe_steps
-        << sd_memory_options(cfg_) << " -o " << shell_quote(out_file.string())
+        << sd_memory_options(cfg_) << " -o " << shell_quote(gen_target.string())
         << " >" << shell_quote(cfg_.logs_dir + "/sd-image.log") << " 2>&1";
 
     int rc = run_cmd(cmd.str(), true);
@@ -1431,7 +2242,7 @@ std::string InferenceCoordinator::handle_image_generation(
             offload_cmd << " -p " << shell_quote(generator_prompt) << " -n " << shell_quote(neg_prompt)
                         << " --cfg-scale " << cfg_scale << " --sampling-method euler --seed " << eff_seed
                         << " -W " << safe_w << " -H " << safe_h << " --steps " << safe_steps
-                        << sd_memory_options(cfg_, true) << " -o " << shell_quote(out_file.string())
+                        << sd_memory_options(cfg_, true) << " -o " << shell_quote(gen_target.string())
                         << " >" << shell_quote(cfg_.logs_dir + "/sd-image.log") << " 2>&1";
             set_active_badge("Running image generator (VRAM Offload)");
             rc = run_cmd(offload_cmd.str(), true);
@@ -1440,21 +2251,50 @@ std::string InferenceCoordinator::handle_image_generation(
             route.reason += " • VRAM chunked offload fallback.";
         }
     }
-    if (rc != 0 || !fs::exists(out_file)) {
+    if (rc != 0 || !fs::exists(gen_target)) {
         return make_error_json("Image generation failed (exit " + std::to_string(rc) +
                                "). Inspect " + cfg_.logs_dir + "/sd-image.log", route);
     }
 
+    int final_w = safe_w;
+    int final_h = safe_h;
+    if (staged_upscale) {
+        std::string ff_err;
+        const std::string ffmpeg_exe = resolve_ffmpeg_executable(cfg_, false, ff_err);
+        if (!ffmpeg_exe.empty()) {
+            set_active_badge("Upscaling image [Stage 2/2 VRAM-Safe Stitch]");
+            std::string vf_arg = "scale=" + std::to_string(target_w) + ":" + std::to_string(target_h) +
+                ":flags=lanczos,unsharp=3:3:0.45:3:3:0.0";
+            std::string up_cmd = shell_quote(ffmpeg_exe) + " -y -i " + shell_quote(gen_target.string()) +
+                " -vf " + shell_quote(vf_arg) + " " + shell_quote(out_file.string()) +
+                " >" + shell_quote(cfg_.logs_dir + "/sd-image-upscale.log") + " 2>&1";
+            int up_rc = run_cmd(up_cmd, true);
+            set_active_badge("None (Idle - 0 MB VRAM)");
+            if (up_rc == 0 && fs::exists(out_file)) {
+                final_w = target_w;
+                final_h = target_h;
+                route.reason += " • VRAM-safe 2-stage checkpoint (" + std::to_string(safe_w) + "x" +
+                                std::to_string(safe_h) + " → " + std::to_string(final_w) + "x" + std::to_string(final_h) + ").";
+            } else {
+                std::error_code cp_ec;
+                fs::copy_file(gen_target, out_file, fs::copy_options::overwrite_existing, cp_ec);
+            }
+        } else {
+            std::error_code cp_ec;
+            fs::copy_file(gen_target, out_file, fs::copy_options::overwrite_existing, cp_ec);
+        }
+    }
+
     std::string media_url = secret_mode ? ("/media/secret/" + safe_secret_sid + "/" + filename) : ("/media/" + filename);
     std::string download_url = media_url + "?download=1";
-    std::string md = "Generated Image: " + filename + " (" + std::to_string(safe_w) + "x" +
-                     std::to_string(safe_h) + ")";
+    std::string md = "Generated Image: " + filename + " (" + std::to_string(final_w) + "x" +
+                     std::to_string(final_h) + ")";
     std::ostringstream img_details;
     img_details << "Prompt: " << prompt;
     if (was_translated) {
         img_details << "\nAuto-Translated English Prompt: " << effective_prompt;
     }
-    img_details << "\nResolution: " << safe_w << "x" << safe_h
+    img_details << "\nResolution: " << final_w << "x" << final_h
                 << " • Steps: " << safe_steps
                 << " • Seed: " << eff_seed;
     const std::string prompt_details = img_details.str();
@@ -1514,6 +2354,59 @@ std::string InferenceCoordinator::handle_video_generation(
     // 2. Translate non-ASCII (Korean, Japanese, Chinese, etc.) prompt to literal English
     bool was_translated = false;
     std::string effective_prompt = translate_media_prompt_to_english_locked(prompt, uncensored, was_translated);
+    if (!uncensored && was_translated && contains_explicit_nsfw_intent(effective_prompt)) {
+        std::string msg = "🛡️ [검열 적용 (Safe Mode) 안내] 현재 '검열 적용 (Safe Mode)' 상태이므로 성인/노출(NSFW) 영상 생성이 차단되었습니다. "
+                          "무검열 생성을 원하시면 상단 바의 '🛡️ 검열 적용 (Safe Mode)' 버튼을 클릭해 '🔓 검열 해제 (Uncensored)'로 전환한 뒤 다시 실행해 주세요.";
+        std::string saved_chat_id = secret_mode ? std::string{} : ChatStore::append_exchange(
+            cfg_, chat_id, prompt, attached_name, msg, "",
+            route.selected_tier, "Safe Mode Content Filter", "Blocked explicit NSFW translated prompt in Safe Mode",
+            "", "", "text");
+        std::ostringstream out;
+        out << "{\"ok\":true,\"chat_id\":\"" << json::escape(saved_chat_id) << "\","
+            << "\"kind\":\"text\",\"thinking\":\"\",\"reply\":\"" << json::escape(msg) << "\","
+            << "\"selected_tier\":\"" << json::escape(route.selected_tier) << "\","
+            << "\"selected_model\":\"Safe Mode Content Filter\","
+            << "\"routing_reason\":\"Blocked explicit NSFW translated prompt in Safe Mode\"}";
+        return out.str();
+    }
+
+    // 2b. If multi-chunk video and llama-server is already warm, plan continuous per-chunk visual beats before unloading VRAM
+    std::vector<std::string> planned_beats;
+    if ((duration_sec > 2 || frames > 33) && llama_pid_ > 0) {
+        int est_beats = std::clamp(duration_sec > 2 ? (duration_sec + 1) / 2 : 4, 2, 10);
+        std::ostringstream sb_req;
+        sb_req << "{\"model\":\"local\",\"stream\":false,\"temperature\":0.35,\"max_tokens\":384,"
+               << "\"chat_template_kwargs\":{\"enable_thinking\":false},"
+               << "\"messages\":["
+               << "{\"role\":\"system\",\"content\":\"You are a cinematography continuity planner. Break the video scene into "
+               << est_beats << " seamless sequential 2-second single-take motion beats with identical subject, outfit, environment, and lighting. "
+               << "Output ONLY " << est_beats << " short English lines (one beat per line, no numbering or commentary).\"},"
+               << "{\"role\":\"user\",\"content\":\"" << json::escape(effective_prompt) << "\"}]}";
+        std::string sb_resp;
+        if (local_http_request(cfg_.llama_port, "POST", "/v1/chat/completions", sb_req.str(), 45, sb_resp)) {
+            json::Value parsed = json::parse(sb_resp);
+            if (const json::Value* choices = parsed.get("choices"); choices && choices->is_array()) {
+                const auto& arr = std::get<json::Array>(choices->v);
+                if (!arr.empty() && arr[0].is_object()) {
+                    if (const json::Value* msg = arr[0].get("message"); msg && msg->is_object()) {
+                        std::string raw_beats = msg->get_string("content", "");
+                        std::string dummy_t, clean_beats;
+                        split_thinking_and_reply(raw_beats, dummy_t, clean_beats);
+                        std::istringstream biss(clean_beats);
+                        std::string bl;
+                        while (std::getline(biss, bl)) {
+                            bl = trim_copy(bl);
+                            if (bl.size() < 6) continue;
+                            std::size_t p0 = 0;
+                            while (p0 < bl.size() && (std::isdigit(static_cast<unsigned char>(bl[p0])) || bl[p0] == '.' || bl[p0] == ')' || bl[p0] == '-' || bl[p0] == ' ')) ++p0;
+                            bl = trim_copy(bl.substr(p0));
+                            if (bl.size() >= 6) planned_beats.push_back(utf8_safe_prefix_str(bl, 160));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     stop_llama_server_locked();
     purge_dram_and_pagecache(cfg_.models_dir);
@@ -1597,14 +2490,15 @@ std::string InferenceCoordinator::handle_video_generation(
         return err_out.str();
     }
 
-    auto run_video_chunk = [&](const fs::path& dest_file, int n_frames, int64_t chunk_seed,
+    auto run_video_chunk = [&](const fs::path& dest_file, const std::string& chunk_prompt,
+                               int n_frames, int64_t chunk_seed,
                                const fs::path& init_frame, bool low_vram) -> int {
         std::ostringstream cmd;
         cmd << shell_quote(sd_bin.string()) << " -M vid_gen"
             << " --diffusion-model " << shell_quote(chosen_wan.string())
             << " --vae " << shell_quote(wan_vae.string())
             << " --t5xxl " << shell_quote(chosen_umt5.string())
-            << " -p " << shell_quote(effective_prompt)
+            << " -p " << shell_quote(chunk_prompt)
             << " -n " << shell_quote(neg)
             << " --cfg-scale " << cfg_scale << " --sampling-method euler --flow-shift 3.0"
             << " --seed " << chunk_seed << " -W " << safe_w << " -H " << safe_h
@@ -1622,7 +2516,7 @@ std::string InferenceCoordinator::handle_video_generation(
     bool used_offload = false;
     if (num_chunks == 1) {
         set_active_badge("Running video generator (" + route.selected_tier + ")");
-        rc = run_video_chunk(out_file, total_frames, eff_seed, {}, false);
+        rc = run_video_chunk(out_file, effective_prompt, total_frames, eff_seed, {}, false);
         if (rc != 0 && memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-video.log")) {
             if (use_high) {
                 set_active_badge("None (Idle - 0 MB VRAM)");
@@ -1634,12 +2528,12 @@ std::string InferenceCoordinator::handle_video_generation(
             } else if (cfg_.vram_chunk_offload) {
                 log_warn("Eco video exceeded VRAM; retrying with CPU/VAE chunked offload.");
                 set_active_badge("Running video generator (VRAM Offload)");
-                rc = run_video_chunk(out_file, total_frames, eff_seed, {}, true);
+                rc = run_video_chunk(out_file, effective_prompt, total_frames, eff_seed, {}, true);
                 used_offload = true;
             }
         }
     } else {
-        // Multi-chunk long video pipeline: generate VRAM-safe ~2s segments into temp dir, purge memory between chunks, stitch with ffmpeg
+        // Multi-chunk long video pipeline with VRAM-safe continuity context (visual anchor + beat bridge + I2V anchor frame + smooth xfade)
         fs::path chunk_dir = fs::path(cfg_.vram_chunks_dir) / ("vid_" + stamp);
         std::error_code ec;
         fs::create_directories(chunk_dir, ec);
@@ -1652,30 +2546,58 @@ std::string InferenceCoordinator::handle_video_generation(
         } chunk_cleanup{chunk_dir};
 
         std::vector<fs::path> chunk_files;
+        std::vector<bool> chunk_used_i2v;
         chunk_files.reserve(static_cast<std::size_t>(num_chunks));
+        chunk_used_i2v.reserve(static_cast<std::size_t>(num_chunks));
         fs::path prev_last_frame;
+        std::string prev_beat_summary;
         bool i2v_supported = true;
 
         for (int ci = 0; ci < num_chunks; ++ci) {
             generation_checkpoint();
             set_active_badge("Video chunk " + std::to_string(ci + 1) + "/" + std::to_string(num_chunks) +
-                             " (" + route.selected_tier + ")");
+                             " [Continuity] (" + route.selected_tier + ")");
             fs::path cfile = chunk_dir / ("chunk_" + std::to_string(ci) + ".webm");
             int64_t cseed = eff_seed + static_cast<int64_t>(ci);
 
-            // Try I2V continuation from previous chunk's last frame if available, falling back to T2V if model is T2V-only
+            std::string cur_beat;
+            if (!planned_beats.empty()) {
+                std::size_t bidx = static_cast<std::size_t>(
+                    (static_cast<double>(ci) / static_cast<double>(std::max(1, num_chunks))) *
+                    static_cast<double>(planned_beats.size()));
+                if (bidx >= planned_beats.size()) bidx = planned_beats.size() - 1;
+                cur_beat = planned_beats[bidx];
+            } else {
+                cur_beat = build_video_phase_beat(ci, num_chunks);
+            }
+            std::string chunk_prompt = effective_prompt + ", continuous unbroken single-take shot, consistent subject, lighting, and color palette";
+            if (!prev_beat_summary.empty()) {
+                chunk_prompt += ", seamlessly continuing from previous moment (" + prev_beat_summary + ") into: " + cur_beat;
+            } else {
+                chunk_prompt += ", " + cur_beat;
+            }
+            prev_beat_summary = utf8_safe_prefix_str(cur_beat, 96);
+
             fs::path use_init = (ci > 0 && i2v_supported && !prev_last_frame.empty() && fs::exists(prev_last_frame, ec))
                 ? prev_last_frame : fs::path{};
-            rc = run_video_chunk(cfile, chunk_frames, cseed, use_init, used_offload);
+            bool this_i2v = !use_init.empty();
+            rc = run_video_chunk(cfile, chunk_prompt, chunk_frames, cseed, use_init, used_offload);
             if (rc != 0 && !use_init.empty()) {
                 i2v_supported = false;
-                rc = run_video_chunk(cfile, chunk_frames, cseed, {}, used_offload);
+                this_i2v = false;
+                rc = run_video_chunk(cfile, chunk_prompt, chunk_frames, cseed, {}, used_offload);
             }
             if (rc != 0 && cfg_.vram_chunk_offload && !used_offload &&
                 memory_allocation_failed(fs::path(cfg_.logs_dir) / "sd-video.log")) {
                 log_warn("Video chunk " + std::to_string(ci + 1) + " exceeded VRAM; switching to VRAM offload mode.");
                 used_offload = true;
-                rc = run_video_chunk(cfile, chunk_frames, cseed, {}, true);
+                this_i2v = !use_init.empty() && i2v_supported;
+                rc = run_video_chunk(cfile, chunk_prompt, chunk_frames, cseed, this_i2v ? use_init : fs::path{}, true);
+                if (rc != 0 && this_i2v) {
+                    i2v_supported = false;
+                    this_i2v = false;
+                    rc = run_video_chunk(cfile, chunk_prompt, chunk_frames, cseed, {}, true);
+                }
             }
             purge_dram_and_pagecache(cfg_.models_dir);
             trim_process_memory();
@@ -1684,11 +2606,11 @@ std::string InferenceCoordinator::handle_video_generation(
                 break;
             }
             chunk_files.push_back(cfile);
+            chunk_used_i2v.push_back(this_i2v);
 
-            // Extract last frame for next chunk continuity
             if (ci + 1 < num_chunks && i2v_supported) {
                 fs::path frame_png = chunk_dir / ("last_" + std::to_string(ci) + ".png");
-                std::string ff_frame = shell_quote(ffmpeg_exe) + " -y -sseof -0.1 -i " + shell_quote(cfile.string()) +
+                std::string ff_frame = shell_quote(ffmpeg_exe) + " -y -sseof -0.05 -i " + shell_quote(cfile.string()) +
                                        " -update 1 -frames:v 1 " + shell_quote(frame_png.string()) + null_all_redirect();
                 if (run_cmd(ff_frame, true) == 0 && fs::exists(frame_png, ec)) {
                     prev_last_frame = frame_png;
@@ -1698,26 +2620,115 @@ std::string InferenceCoordinator::handle_video_generation(
             }
         }
 
-        if (rc == 0 && static_cast<int>(chunk_files.size()) == num_chunks) {
-            set_active_badge("Stitching " + std::to_string(num_chunks) + " video chunks...");
-            fs::path list_file = chunk_dir / "concat.txt";
-            std::ostringstream lst;
-            for (const auto& cf : chunk_files) {
-                std::string pstr = cf.generic_string();
-                lst << "file '" << pstr << "'\n";
+        // RAM-safe hierarchical smooth xfade stitcher (trims duplicate I2V frame 0 and blends boundaries smoothly)
+        auto stitch_batch_xfade = [&](const std::vector<fs::path>& files,
+                                      const std::vector<bool>& i2v_flags,
+                                      double seg_dur_sec,
+                                      const fs::path& dest_path) -> bool {
+            if (files.empty()) return false;
+            if (files.size() == 1) {
+                std::error_code cec;
+                fs::copy_file(files[0], dest_path, fs::copy_options::overwrite_existing, cec);
+                return !cec && fs::exists(dest_path, cec);
             }
-            write_file_atomic(list_file, lst.str(), 0644);
-            std::string ff_concat = shell_quote(ffmpeg_exe) + " -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
-                                    " -c copy " + shell_quote(out_file.string()) + null_all_redirect();
-            rc = run_cmd(ff_concat, true);
-            if (rc != 0 || !fs::exists(out_file, ec) || fs::file_size(out_file, ec) == 0) {
-                std::string ff_reenc = shell_quote(ffmpeg_exe) + " -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
-                                       " -c:v libvpx -b:v 2500k -an " + shell_quote(out_file.string()) + null_all_redirect();
-                rc = run_cmd(ff_reenc, true);
+            const double fade_dur = i2v_supported ? 0.18 : 0.28;
+            if (seg_dur_sec <= fade_dur * 2.2) return false;
+
+            std::ostringstream fcmd;
+            fcmd << shell_quote(ffmpeg_exe) << " -y";
+            for (const auto& cf : files) {
+                fcmd << " -i " << shell_quote(cf.string());
+            }
+            std::ostringstream fc;
+            fc << std::fixed << std::setprecision(3);
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                bool trim_first = (i > 0 && i < i2v_flags.size() && i2v_flags[i]);
+                fc << "[" << i << ":v]";
+                if (trim_first) fc << "trim=start_frame=1,";
+                fc << "setpts=PTS-STARTPTS,fps=" << fps << ",format=yuv420p[v" << i << "];";
+            }
+            double cur_dur = seg_dur_sec;
+            std::string prev_lbl = "v0";
+            for (std::size_t i = 1; i < files.size(); ++i) {
+                double this_dur = seg_dur_sec - ((i < i2v_flags.size() && i2v_flags[i]) ? (1.0 / std::max(1, fps)) : 0.0);
+                double offset = std::max(0.05, cur_dur - fade_dur);
+                std::string next_lbl = (i + 1 == files.size()) ? "vout" : ("xf" + std::to_string(i));
+                fc << "[" << prev_lbl << "][v" << i << "]xfade=transition=fade:duration="
+                   << fade_dur << ":offset=" << offset << "[" << next_lbl << "]";
+                if (i + 1 < files.size()) fc << ";";
+                prev_lbl = next_lbl;
+                cur_dur = offset + this_dur;
+            }
+            fcmd << " -filter_complex " << shell_quote(fc.str())
+                 << " -map " << shell_quote("[vout]") << " -c:v libvpx -b:v 2800k -an "
+                 << shell_quote(dest_path.string()) << null_all_redirect();
+            int brc = run_cmd(fcmd.str(), true);
+            std::error_code bec;
+            return brc == 0 && fs::exists(dest_path, bec) && fs::file_size(dest_path, bec) > 0;
+        };
+
+        if (rc == 0 && static_cast<int>(chunk_files.size()) == num_chunks) {
+            set_active_badge("Blending " + std::to_string(num_chunks) + " video chunks seamlessly...");
+            const double single_seg_sec = static_cast<double>(chunk_frames) / static_cast<double>(std::max(1, fps));
+            bool xfade_ok = false;
+
+            if (chunk_files.size() <= 6) {
+                xfade_ok = stitch_batch_xfade(chunk_files, chunk_used_i2v, single_seg_sec, out_file);
+            } else {
+                std::vector<fs::path> cur_files = chunk_files;
+                std::vector<bool> cur_i2v = chunk_used_i2v;
+                double cur_seg_dur = single_seg_sec;
+                int pass = 0;
+                xfade_ok = true;
+                while (cur_files.size() > 1 && xfade_ok) {
+                    std::vector<fs::path> next_files;
+                    std::vector<bool> next_i2v;
+                    const std::size_t bsz = 6;
+                    for (std::size_t off = 0; off < cur_files.size(); off += bsz) {
+                        std::size_t cnt = std::min(bsz, cur_files.size() - off);
+                        std::vector<fs::path> sub_f(cur_files.begin() + static_cast<std::ptrdiff_t>(off),
+                                                    cur_files.begin() + static_cast<std::ptrdiff_t>(off + cnt));
+                        std::vector<bool> sub_i(cur_i2v.begin() + static_cast<std::ptrdiff_t>(off),
+                                                cur_i2v.begin() + static_cast<std::ptrdiff_t>(off + cnt));
+                        bool is_final = (cur_files.size() <= bsz);
+                        fs::path bdest = is_final ? out_file
+                            : (chunk_dir / ("batch_p" + std::to_string(pass) + "_" + std::to_string(off / bsz) + ".webm"));
+                        if (!stitch_batch_xfade(sub_f, sub_i, cur_seg_dur, bdest)) {
+                            xfade_ok = false;
+                            break;
+                        }
+                        next_files.push_back(bdest);
+                        next_i2v.push_back(false);
+                    }
+                    cur_files = std::move(next_files);
+                    cur_i2v = std::move(next_i2v);
+                    cur_seg_dur = cur_seg_dur * 5.2;
+                    ++pass;
+                }
+            }
+
+            if (xfade_ok) {
+                rc = 0;
+            } else {
+                fs::path list_file = chunk_dir / "concat.txt";
+                std::ostringstream lst;
+                for (const auto& cf : chunk_files) {
+                    std::string pstr = cf.generic_string();
+                    lst << "file '" << pstr << "'\n";
+                }
+                write_file_atomic(list_file, lst.str(), 0644);
+                std::string ff_concat = shell_quote(ffmpeg_exe) + " -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
+                                        " -c copy " + shell_quote(out_file.string()) + null_all_redirect();
+                rc = run_cmd(ff_concat, true);
+                if (rc != 0 || !fs::exists(out_file, ec) || fs::file_size(out_file, ec) == 0) {
+                    std::string ff_reenc = shell_quote(ffmpeg_exe) + " -y -f concat -safe 0 -i " + shell_quote(list_file.string()) +
+                                           " -c:v libvpx -b:v 2500k -an " + shell_quote(out_file.string()) + null_all_redirect();
+                    rc = run_cmd(ff_reenc, true);
+                }
             }
         }
-        route.reason += " • Chunked long-video pipeline (" + std::to_string(num_chunks) + " chunks, ~" +
-                        std::to_string(total_frames / std::max(1, fps)) + "s, VRAM-safe temp files).";
+        route.reason += " • Continuity-chained long-video pipeline (" + std::to_string(num_chunks) + " chunks, ~" +
+                        std::to_string(total_frames / std::max(1, fps)) + "s, beat-context + anchor-frame + xfade).";
     }
 
     if (used_offload) route.reason += " • VRAM offload active.";
@@ -2155,6 +3166,17 @@ bool InferenceCoordinator::ensure_llama_server_locked(
     std::string log_path = cfg_.logs_dir + "/llama-server.log";
     std::string port_str = std::to_string(cfg_.llama_port);
 
+    // Progressive DRAM-pressure scaling so other active apps never starve for system RAM
+    const MemoryStats mem_now = query_memory_stats_sync();
+    const bool high_dram_pressure = (mem_now.dram_used_pct >= 82 || mem_now.dram_avail_mb < 3584);
+    const bool mod_dram_pressure  = (mem_now.dram_used_pct >= 70 || mem_now.dram_avail_mb < 6144);
+    const int chosen_ctx         = high_dram_pressure ? 2048 : ((low_vram_offload || mod_dram_pressure) ? 4096 : 8192);
+    active_llama_ctx_            = chosen_ctx;
+    const std::string ctx_str    = std::to_string(chosen_ctx);
+    const std::string batch_str  = high_dram_pressure ? "32"   : ((low_vram_offload || mod_dram_pressure) ? "64"   : "128");
+    const std::string ubatch_str = high_dram_pressure ? "16"   : ((low_vram_offload || mod_dram_pressure) ? "32"   : "64");
+    const std::string kv_type    = high_dram_pressure ? "q4_0" : "q8_0";
+
 #ifdef _WIN32
     std::ostringstream cmd_line;
     cmd_line << shell_quote(bin.string())
@@ -2162,12 +3184,16 @@ bool InferenceCoordinator::ensure_llama_server_locked(
              << " -m " << shell_quote(model_path);
     if (low_vram_offload) {
         std::string ngl_str = (ngl_override >= 0) ? std::to_string(ngl_override) : "16";
-        cmd_line << " -c 4096 --parallel 1 -b 64 -ub 32 -fa on --fit on --gpu-layers " << ngl_str
-                 << " --device CUDA0 --cache-type-k q8_0 --cache-type-v q8_0 --ctx-checkpoints 0 --load-mode mmap --jinja"
+        cmd_line << " -c " << ctx_str << " --parallel 1 -b " << batch_str << " -ub " << ubatch_str
+                 << " -fa on --fit on --gpu-layers " << ngl_str
+                 << " --device CUDA0 --cache-type-k " << kv_type << " --cache-type-v " << kv_type
+                 << " --ctx-checkpoints 0 --no-warmup --load-mode mmap --jinja"
                  << " --slot-save-path " << shell_quote(cfg_.vram_chunks_dir);
     } else {
-        cmd_line << " -c 8192 --parallel 1 -b 128 -ub 64 -fa on --fit off --gpu-layers all --device CUDA0"
-                 << " --cache-type-k q8_0 --cache-type-v q8_0 --ctx-checkpoints 0 --load-mode mmap --jinja";
+        cmd_line << " -c " << ctx_str << " --parallel 1 -b " << batch_str << " -ub " << ubatch_str
+                 << " -fa on --fit off --gpu-layers all --device CUDA0"
+                 << " --cache-type-k " << kv_type << " --cache-type-v " << kv_type
+                 << " --ctx-checkpoints 0 --no-warmup --load-mode mmap --jinja";
     }
     if (!mmproj_path.empty()) {
         cmd_line << " --mmproj " << shell_quote(mmproj_path);
@@ -2248,17 +3274,18 @@ bool InferenceCoordinator::ensure_llama_server_locked(
             "--host", "127.0.0.1",
             "--port", port_str,
             "-m", model_path,
-            "-c", low_vram_offload ? "4096" : "8192",
+            "-c", ctx_str,
             "--parallel", "1",
-            "-b", low_vram_offload ? "64" : "128",
-            "-ub", low_vram_offload ? "32" : "64",
+            "-b", batch_str,
+            "-ub", ubatch_str,
             "--fit", low_vram_offload ? "on" : "off",
             "--gpu-layers", low_vram_offload ? (ngl_override >= 0 ? std::to_string(ngl_override) : "16") : "all",
             "--device", "CUDA0",
             "-fa", "on",
-            "--cache-type-k", "q8_0",
-            "--cache-type-v", "q8_0",
+            "--cache-type-k", kv_type,
+            "--cache-type-v", kv_type,
             "--ctx-checkpoints", "0",
+            "--no-warmup",
             "--load-mode", "mmap",
             "--jinja"
         };
@@ -2292,6 +3319,9 @@ bool InferenceCoordinator::ensure_llama_server_locked(
             return false;
         }
         if (local_http_request(cfg_.llama_port, "GET", "/health", "", 2, health_body)) {
+            // Weights are now resident in GPU VRAM; immediately release dead GGUF load buffers & OS page cache from DRAM
+            purge_dram_and_pagecache(cfg_.models_dir);
+            trim_child_process_working_set(llama_pid_);
             return true;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(i < 20 ? 50 : (i < 50 ? 150 : 400)));

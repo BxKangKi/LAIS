@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.0 - Portable Python Runtime, Per-Chat Venv & Cache
+// LAIS (Local AI Studio) v3.9.2 - Portable Python Runtime, Per-Chat Venv & Cache
 // All execution, venvs, extracted projects, and caches live inside LAIS folder.
 // SPDX-License-Identifier: MIT
 // ==============================================================================
@@ -497,6 +497,11 @@ PythonExecResult execute_python_in_chat_venv(
 
     std::string cmd = build_lais_python_env_prefix(cfg, ws_dir) +
                       shell_quote(py_exe) + " -u " + shell_quote(script_path.string()) +
+#ifdef _WIN32
+                      " <NUL"
+#else
+                      " </dev/null"
+#endif
                       " >" + shell_quote(stdout_path.string()) +
                       " 2>" + shell_quote(stderr_path.string());
 

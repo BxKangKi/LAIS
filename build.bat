@@ -1,6 +1,6 @@
 @echo off
 REM ==============================================================================
-REM LAIS (Local AI Studio) v3.9.0 - Single Static Windows x64 Builder & Packager
+REM LAIS (Local AI Studio) v3.9.2 - Single Static Windows x64 Builder & Packager
 REM ------------------------------------------------------------------------------
 REM Stores ALL build caches & artifacts under .\build\ (engines, cache, obj,
 REM LAIS.exe, lais.zip, build.log) and installs runtime files into %LAIS_DIR%.
@@ -24,17 +24,20 @@ set "BUILD_CACHE_DIR=%BUILD_OUT_DIR%\cache"
 set "BUILD_TMP_DIR=%BUILD_CACHE_DIR%\tmp"
 set "ENGINES_DIR=%BUILD_OUT_DIR%\engines"
 set "BUILD_LOG=%BUILD_OUT_DIR%\build.log"
-set "OUT_BIN=%BUILD_OUT_DIR%\LAIS.exe"
+REM Clean distributable release root: build\LAIS\{LAIS.exe, bin\, lang\}
+set "DIST_DIR=%BUILD_OUT_DIR%\LAIS"
+set "OUT_BIN=%DIST_DIR%\LAIS.exe"
+set "BIN_DIR=%DIST_DIR%\bin"
+set "LANG_DIR=%DIST_DIR%\lang"
 
-REM Portable runtime root lives right next to LAIS.exe under <exe_dir>\LAIS
-if "%LAIS_DIR%"=="" set "LAIS_DIR=%BUILD_OUT_DIR%\LAIS"
+REM User runtime data root defaults to %USERPROFILE%\LAIS
+if "%LAIS_DIR%"=="" set "LAIS_DIR=%USERPROFILE%\LAIS"
 set "CONFIGS_DIR=%LAIS_DIR%\configs"
 set "DATA_DIR=%LAIS_DIR%\cache\data"
 set "CHATS_DIR=%LAIS_DIR%\chats"
 set "MODELS_DIR=%LAIS_DIR%\models"
 set "OUTPUTS_DIR=%LAIS_DIR%\outputs"
 set "LOGS_DIR=%LAIS_DIR%\logs"
-set "BIN_DIR=%LAIS_DIR%\cache\bin"
 
 set "FORCE_REBUILD=0"
 set "LAIS_ONLY=0"
@@ -82,7 +85,9 @@ if not exist "%CHATS_DIR%" mkdir "%CHATS_DIR%"
 if not exist "%MODELS_DIR%" mkdir "%MODELS_DIR%"
 if not exist "%OUTPUTS_DIR%" mkdir "%OUTPUTS_DIR%"
 if not exist "%LOGS_DIR%" mkdir "%LOGS_DIR%"
-if not exist "%BIN_DIR%\configs" mkdir "%BIN_DIR%\configs"
+if not exist "%DIST_DIR%" mkdir "%DIST_DIR%"
+if not exist "%BIN_DIR%" mkdir "%BIN_DIR%"
+if not exist "%LANG_DIR%" mkdir "%LANG_DIR%"
 if not exist "%ENGINES_DIR%" mkdir "%ENGINES_DIR%"
 if not exist "%BUILD_TMP_DIR%" mkdir "%BUILD_TMP_DIR%"
 if not exist "%BUILD_OUT_DIR%\obj" mkdir "%BUILD_OUT_DIR%\obj"
@@ -93,18 +98,14 @@ if exist "%SCRIPT_DIR%\tools\update_configs.ps1" (
     if errorlevel 1 goto :fail
 )
 
-REM Seed the remaining configs only when missing.
+REM Stage UI language packs into release lang\ folder next to LAIS.exe
 for %%l in (en-us.lang ko-kr.lang) do (
-    if exist "%SCRIPT_DIR%\configs\%%l" copy /Y "%SCRIPT_DIR%\configs\%%l" "%CONFIGS_DIR%\%%l" >NUL
+    if exist "%SCRIPT_DIR%\lang\%%l" copy /Y "%SCRIPT_DIR%\lang\%%l" "%LANG_DIR%\%%l" >NUL
 )
-for %%c in (settings.json sources.json models.json en-us.lang ko-kr.lang) do (
+REM Seed user configs under %USERPROFILE%\LAIS\configs only when missing
+for %%c in (settings.json sources.json models.json) do (
     if not exist "%CONFIGS_DIR%\%%c" (
         if exist "%SCRIPT_DIR%\configs\%%c" copy /Y "%SCRIPT_DIR%\configs\%%c" "%CONFIGS_DIR%\%%c" >NUL
-    )
-    if exist "%CONFIGS_DIR%\%%c" (
-        copy /Y "%CONFIGS_DIR%\%%c" "%BIN_DIR%\configs\%%c" >NUL
-    ) else if exist "%SCRIPT_DIR%\configs\%%c" (
-        copy /Y "%SCRIPT_DIR%\configs\%%c" "%BIN_DIR%\configs\%%c" >NUL
     )
 )
 
@@ -118,7 +119,7 @@ for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractiv
 for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractive -Command "(Get-Content -Raw -Encoding UTF8 '%SOURCES_JSON%' | ConvertFrom-Json).acestep_cpp_repo"`) do set "ACE_REPO=%%i"
 
 echo ==============================================================================
-echo  LAIS (Local AI Studio) v3.9.0 - Single Static Windows x64 Builder ^& Packager
+echo  LAIS (Local AI Studio) v3.9.2 - Single Static Windows x64 Builder ^& Packager
 echo ==============================================================================
 
 set "VS_PATH="
@@ -414,6 +415,9 @@ for %%f in (
 ) do (
     if exist "%%~f" copy /Y "%%~f" "%BIN_DIR%\" >NUL
 )
+for %%d in ("!LLAMA_DIR!\build\bin\Release\*.dll" "!LLAMA_DIR!\build\bin\*.dll" "!SD_DIR!\build\bin\Release\*.dll" "!SD_DIR!\build\bin\*.dll" "!ACE_DIR!\build\Release\*.dll" "!ACE_DIR!\build\bin\Release\*.dll") do (
+    if exist "%%~d" copy /Y "%%~d" "%BIN_DIR%\" >NUL
+)
 
 :skip_engines
 
@@ -519,21 +523,16 @@ if not exist "%RAW_BIN%" (
 copy /Y "%RAW_BIN%" "%OUT_BIN%" >NUL
 del /Q "%RAW_BIN%" 2>NUL
 
-powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\tools\package_bundle.ps1" -Mode embed -BinDir "%BIN_DIR%" -OutBin "%OUT_BIN%" -CacheTmpDir "%BUILD_TMP_DIR%"
-if errorlevel 1 goto :fail
-
-
-set "BUILD_ZIP=%BUILD_OUT_DIR%\lais.zip"
-echo [5/5] Compressing single LAIS.exe, configs, and sources into "%BUILD_ZIP%"...
-powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\tools\package_bundle.ps1" -Mode zip -BinDir "%BIN_DIR%" -OutBin "%OUT_BIN%" -CacheTmpDir "%BUILD_TMP_DIR%" -ScriptDir "%SCRIPT_DIR%" -ConfigsDir "%CONFIGS_DIR%" -DataDir "%DATA_DIR%" -BuildZip "%BUILD_ZIP%"
+set "BUILD_ZIP=%BUILD_OUT_DIR%\LAIS.zip"
+echo [5/5] Packaging clean release bundle (LAIS\LAIS.exe, LAIS\bin, LAIS\lang) into "%BUILD_ZIP%"...
+powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\tools\package_bundle.ps1" -Mode zip -DistDir "%DIST_DIR%" -BinDir "%BIN_DIR%" -LangDir "%LANG_DIR%" -OutBin "%OUT_BIN%" -CacheTmpDir "%BUILD_TMP_DIR%" -ScriptDir "%SCRIPT_DIR%" -BuildZip "%BUILD_ZIP%"
 if errorlevel 1 goto :fail
 
 echo ==============================================================================
-echo [BUILD ^& BACKUP COMPLETE]
-echo   * Single Binary   : %OUT_BIN%
-echo   * Build Cache     : %BUILD_OUT_DIR%\{engines,cache,obj,build.log}
-echo   * JSON Configs    : %CONFIGS_DIR%\{settings.json,sources.json,models.json}
-echo   * Backup ZIP File : %BUILD_ZIP%
+echo [BUILD ^& RELEASE PACKAGE COMPLETE]
+echo   * Release Folder  : %DIST_DIR%\{LAIS.exe, bin\, lang\}
+echo   * User Data Root  : %LAIS_DIR%\{configs, models, outputs, chats, memory, workspaces, cache, logs}
+echo   * Release ZIP     : %BUILD_ZIP%
 echo ==============================================================================
 set "EXIT_CODE=0"
 goto :finish
