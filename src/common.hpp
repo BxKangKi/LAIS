@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.2 - Common Declarations, Config & ChatStore
+// LAIS (Local AI Studio) v3.9.3 - Common Declarations, Config & ChatStore
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -69,7 +69,7 @@ namespace lais {
 
 namespace fs = std::filesystem;
 
-inline constexpr const char* LAIS_VERSION = "3.9.2";
+inline constexpr const char* LAIS_VERSION = "3.9.3";
 
 #ifdef _WIN32
 using socket_t = SOCKET;
@@ -238,6 +238,8 @@ struct Config {
     bool        default_uncensored = false; // Default: Safe Mode (Censored / Aligned)
     long        idle_timeout_sec   = 45;
     bool        vram_chunk_offload = true;  // Chunked / temp-file offload when VRAM is tight
+    bool        experimental_parallel_exec = false; // Experimental: allow concurrent queue execution
+    std::map<std::string, std::string> model_assignments; // Feature role -> relative model path under models_dir
 
     long vram_reserve_mb         = 2048;
     long vram_high_llm_min_mb    = 14592;
@@ -310,6 +312,7 @@ public:
     static std::string load_session_json(const Config& cfg, std::string_view raw_id);
     static std::vector<ChatTurn> load_recent_turns(const Config& cfg, std::string_view raw_id, std::size_t max_turns = 10);
     static bool delete_session(const Config& cfg, std::string_view raw_id);
+    static std::string rename_session_json(const Config& cfg, std::string_view raw_id, std::string_view new_title);
     static std::string branch_session_json(
         const Config& cfg,
         std::string_view source_chat_id,

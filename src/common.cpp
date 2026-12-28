@@ -1081,6 +1081,14 @@ bool Config::load_settings_json() {
     vram_high_mus_min_mb   = j.get_int("vram_high_mus_min_mb", vram_high_mus_min_mb);
     dram_high_mus_min_mb   = j.get_int("dram_high_mus_min_mb", dram_high_mus_min_mb);
     vram_chunk_offload     = j.get_bool("vram_chunk_offload", vram_chunk_offload);
+    experimental_parallel_exec = j.get_bool("experimental_parallel_exec", experimental_parallel_exec);
+    if (const json::Value* ma = j.get("model_assignments"); ma && ma->is_object()) {
+        model_assignments.clear();
+        for (const auto& [mk, mv] : std::get<json::Object>(ma->v)) {
+            std::string val = trim_copy(mv.as_string());
+            if (!val.empty() && val != "auto") model_assignments[mk] = val;
+        }
+    }
     cuda_home              = j.get_string("cuda_home", cuda_home);
     rag_search_url         = j.get_string("rag_search_url", rag_search_url);
     http_user_agent        = j.get_string("http_user_agent", http_user_agent);
@@ -1244,6 +1252,7 @@ bool Config::save_config_file() const {
       << "  \"vram_high_mus_min_mb\": " << vram_high_mus_min_mb << ",\n"
       << "  \"dram_high_mus_min_mb\": " << dram_high_mus_min_mb << ",\n"
       << "  \"vram_chunk_offload\": " << (vram_chunk_offload ? "true" : "false") << ",\n"
+      << "  \"experimental_parallel_exec\": " << (experimental_parallel_exec ? "true" : "false") << ",\n"
       << "  \"cuda_home\": \"" << json::escape(cuda_home) << "\",\n"
       << "  \"rag_search_url\": \"" << json::escape(rag_search_url) << "\",\n"
       << "  \"http_user_agent\": \"" << json::escape(http_user_agent) << "\",\n"
@@ -1256,8 +1265,16 @@ bool Config::save_config_file() const {
       << "  \"custom_venvs_dir\": \"" << json::escape(custom_venvs_dir) << "\",\n"
       << "  \"custom_workspaces_dir\": \"" << json::escape(custom_workspaces_dir) << "\",\n"
       << "  \"custom_memory_dir\": \"" << json::escape(custom_memory_dir) << "\",\n"
-      << "  \"hf_token\": \"" << json::escape(hf_token) << "\"\n"
-      << "}\n";
+      << "  \"hf_token\": \"" << json::escape(hf_token) << "\",\n"
+      << "  \"model_assignments\": {";
+    bool first_ma = true;
+    for (const auto& [mk, mv] : model_assignments) {
+        if (mv.empty() || mv == "auto") continue;
+        if (!first_ma) o << ", ";
+        first_ma = false;
+        o << "\"" << json::escape(mk) << "\": \"" << json::escape(mv) << "\"";
+    }
+    o << "}\n}\n";
     return write_file_atomic(config_file, o.str(), 0644);
 }
 
@@ -1536,6 +1553,66 @@ bool ChatStore::delete_session(const Config& cfg, std::string_view raw_id) {
     fs::path p = fs::path(cfg.chats_dir) / (id + ".json");
     std::error_code ec;
     return fs::remove(p, ec);
+}
+
+std::string ChatStore::rename_session_json(const Config& cfg, std::string_view raw_id, std::string_view new_title) {
+    std::string id = sanitize_id(raw_id);
+    if (id.empty()) return "{\"ok\":false,\"error\":\"Invalid chat ID\"}";
+    std::string clean_title = trim_copy(new_title);
+    for (char& c : clean_title) {
+        if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+    }
+    if (clean_title.empty()) return "{\"ok\":false,\"error\":\"Title cannot be empty\"}";
+    if (clean_title.size() > 120) {
+        std::size_t cut = 120;
+        while (cut > 0 && (static_cast<unsigned char>(clean_title[cut]) & 0xC0) == 0x80) --cut;
+        clean_title.resize(cut);
+    }
+    fs::path p = fs::path(cfg.chats_dir) / (id + ".json");
+    std::error_code ec;
+    if (!fs::exists(p, ec)) return "{\"ok\":false,\"error\":\"Chat session not found\"}";
+    json::Value j = json::parse(read_file_bytes(p));
+    if (!j.is_object()) return "{\"ok\":false,\"error\":\"Corrupted chat session\"}";
+
+    std::string parent_id  = j.get_string("parent_chat_id", "");
+    std::string created_at = j.get_string("created_at", current_timestamp_iso());
+    std::string updated_at = current_timestamp_iso();
+
+    std::ostringstream file_out;
+    file_out << "{\n"
+             << "  \"ok\": true,\n"
+             << "  \"id\": \"" << json::escape(id) << "\",\n"
+             << "  \"parent_chat_id\": \"" << json::escape(parent_id) << "\",\n"
+             << "  \"title\": \"" << json::escape(clean_title) << "\",\n"
+             << "  \"created_at\": \"" << json::escape(created_at) << "\",\n"
+             << "  \"updated_at\": \"" << json::escape(updated_at) << "\",\n"
+             << "  \"messages\": [\n";
+    if (const json::Value* msgs = j.get("messages"); msgs && msgs->is_array()) {
+        const auto& arr = std::get<json::Array>(msgs->v);
+        for (std::size_t i = 0; i < arr.size(); ++i) {
+            if (!arr[i].is_object()) continue;
+            if (i > 0) file_out << ",\n";
+            const auto& m = arr[i];
+            file_out << "    {"
+                     << "\"role\":\"" << json::escape(m.get_string("role", "user")) << "\","
+                     << "\"content\":\"" << json::escape(m.get_string("content", "")) << "\","
+                     << "\"thinking\":\"" << json::escape(m.get_string("thinking", "")) << "\","
+                     << "\"attached_name\":\"" << json::escape(m.get_string("attached_name", "")) << "\","
+                     << "\"media_url\":\"" << json::escape(m.get_string("media_url", "")) << "\","
+                     << "\"download_url\":\"" << json::escape(m.get_string("download_url", "")) << "\","
+                     << "\"kind\":\"" << json::escape(m.get_string("kind", "text")) << "\","
+                     << "\"tier\":\"" << json::escape(m.get_string("tier", "")) << "\","
+                     << "\"model\":\"" << json::escape(m.get_string("model", "")) << "\","
+                     << "\"reason\":\"" << json::escape(m.get_string("reason", "")) << "\","
+                     << "\"timestamp\":\"" << json::escape(m.get_string("timestamp", "")) << "\""
+                     << "}";
+        }
+    }
+    file_out << "\n  ]\n}\n";
+    if (!write_file_atomic(p, file_out.str(), 0644)) {
+        return "{\"ok\":false,\"error\":\"Failed to save renamed chat\"}";
+    }
+    return "{\"ok\":true,\"id\":\"" + json::escape(id) + "\",\"title\":\"" + json::escape(clean_title) + "\"}";
 }
 
 static std::string serialize_msg_object(const json::Value& m) {

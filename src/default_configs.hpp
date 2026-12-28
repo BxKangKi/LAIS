@@ -1,15 +1,17 @@
 #pragma once
-// Auto-generated default JSON seeds so standalone LAIS releases (LAIS.exe + bin/ + lang/)
-// automatically initialize <UserHome>/LAIS/configs/{settings.json,sources.json,models.json}.
+// ==============================================================================
+// LAIS (Local AI Studio) v3.9.3 - Embedded Default Config Seeds
+// Auto-seeded into <UserHome>/LAIS/configs/ on first launch.
+// ==============================================================================
 #include <string>
+#include <string_view>
 
 namespace lais {
 
 inline const std::string& default_settings_json_seed() {
-    static const std::string kData = []() {
-        std::string s;
-        s.reserve(930);
-        s += R"LAIS_CFG({
+    static const std::string kVal = []() {
+        static constexpr std::string_view kChunks[] = {
+        R"LAIS_CFG({
   "bind_host": "0.0.0.0",
   "bind_port": 3000,
   "llama_port": 18080,
@@ -26,6 +28,7 @@ inline const std::string& default_settings_json_seed() {
   "vram_high_mus_min_mb": 11000,
   "dram_high_mus_min_mb": 4096,
   "vram_chunk_offload": true,
+  "experimental_parallel_exec": false,
   "cuda_home": "/usr/local/cuda-13.0",
   "rag_search_url": "https://html.duckduckgo.com/html/?q=",
   "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
@@ -38,19 +41,25 @@ inline const std::string& default_settings_json_seed() {
   "custom_workspaces_dir": "",
   "hf_token": "",
   "ffmpeg_executable": "",
-  "custom_memory_dir": ""
+  "custom_memory_dir": "",
+  "model_assignments": {}
 }
-)LAIS_CFG";
-        return s;
+)LAIS_CFG"
+        };
+        std::size_t total = 0;
+        for (auto sv : kChunks) total += sv.size();
+        std::string res;
+        res.reserve(total);
+        for (auto sv : kChunks) res.append(sv.data(), sv.size());
+        return res;
     }();
-    return kData;
+    return kVal;
 }
 
 inline const std::string& default_sources_json_seed() {
-    static const std::string kData = []() {
-        std::string s;
-        s.reserve(1298);
-        s += R"LAIS_CFG({
+    static const std::string kVal = []() {
+        static constexpr std::string_view kChunks[] = {
+        R"LAIS_CFG({
   "engine_config_version": 20261227,
   "llama_cpp_repo": "https://github.com/ggml-org/llama.cpp.git",
   "llama_cpp_min_build": 10261,
@@ -65,17 +74,22 @@ inline const std::string& default_sources_json_seed() {
   "ffmpeg_portable_win_url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
   "ffmpeg_portable_linux_url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz"
 }
-)LAIS_CFG";
-        return s;
+)LAIS_CFG"
+        };
+        std::size_t total = 0;
+        for (auto sv : kChunks) total += sv.size();
+        std::string res;
+        res.reserve(total);
+        for (auto sv : kChunks) res.append(sv.data(), sv.size());
+        return res;
     }();
-    return kData;
+    return kVal;
 }
 
 inline const std::string& default_models_json_seed() {
-    static const std::string kData = []() {
-        std::string s;
-        s.reserve(81154);
-        s += R"LAIS_CFG({
+    static const std::string kVal = []() {
+        static constexpr std::string_view kChunks[] = {
+        R"LAIS_CFG({
   "catalog_version": 2026120101,
   "catalog_revision": 4,
   "schema_version": 2,
@@ -354,8 +368,8 @@ inline const std::string& default_models_json_seed() {
         "llm_uncensored_high"
       ],
       "parameter_file_bytes": 13326125984,
-    )LAIS_CFG";
-        s += R"LAIS_CFG(  "model_cpu_offload": false,
+)LAIS_CFG",
+        R"LAIS_CFG(      "model_cpu_offload": false,
       "automatic_cpu_spill": false,
       "vram_estimate_is_benchmark": false,
       "memory_planning": {
@@ -623,9 +637,9 @@ inline const std::string& default_models_json_seed() {
       "label": "MOSS-Image SFT Q4_K_S + focused NSFW LoRA",
       "activation_status": "optional_alias_of_default_profile",
       "steps": 30,
-      "cfg_scale": 3.0,
-)LAIS_CFG";
-        s += R"LAIS_CFG(      "flow_shift": 5.0,
+)LAIS_CFG",
+        R"LAIS_CFG(      "cfg_scale": 3.0,
+      "flow_shift": 5.0,
       "sampling_method": "euler",
       "scheduler": "discrete",
       "max_width": 768,
@@ -901,9 +915,9 @@ inline const std::string& default_models_json_seed() {
       "steps": 50,
       "shift": 1,
       "checkpoint_mode": "native_audio_checkpoint",
-      "application_filter": true,
-      "component_key)LAIS_CFG";
-        s += R"LAIS_CFG(s": [
+)LAIS_CFG",
+        R"LAIS_CFG(      "application_filter": true,
+      "component_keys": [
         "music_standard_lm_high",
         "music_standard_dit_high",
         "music_standard_encoder",
@@ -1121,8 +1135,8 @@ inline const std::string& default_models_json_seed() {
       ],
       "weight_modification": "quantization_only",
       "requires": [],
-      "source_revision": "3885219b6810b007914f3a7950a8d1b46)LAIS_CFG";
-        s += R"LAIS_CFG(9d598a5",
+)LAIS_CFG",
+        R"LAIS_CFG(      "source_revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
       "source_file": "Qwen3.5-9B-Q8_0.gguf",
       "metadata_verified_on": "2026-10-31",
       "dependencies": []
@@ -1317,9 +1331,9 @@ inline const std::string& default_models_json_seed() {
       "key": "image_standard_llm",
       "category": "image",
       "safety": "standard",
-      "filename": "Qwen3VL-4B-Instruct-Q8_0.gguf",
-      "subdir")LAIS_CFG";
-        s += R"LAIS_CFG(: "text_encoders",
+)LAIS_CFG",
+        R"LAIS_CFG(      "filename": "Qwen3VL-4B-Instruct-Q8_0.gguf",
+      "subdir": "text_encoders",
       "url": "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/1cd86afb9a95c410a6038ab3b40d8b578c892266/Qwen3VL-4B-Instruct-Q8_0.gguf",
       "size_bytes": 4280406144,
       "approx_gb": 4.2804,
@@ -1520,8 +1534,8 @@ inline const std::string& default_models_json_seed() {
       "approx_gb": 5.7056,
       "description": "MOSS-Image-SFT Q8_0 backbone for the separate High uncensored-adapter bundle. The backbone is an unchanged SFT quantization; the required LoRA supplies the additional adult-domain training. Not a FLUX.3 replacement.",
       "source_model": "axiomofmind/Moss-Image-SFT-GGUF",
-      "sha256": "8349ebdd643f2c66da6b25789db7df3cc708a86c051c5620)LAIS_CFG";
-        s += R"LAIS_CFG(7fde699156bfad8e",
+)LAIS_CFG",
+        R"LAIS_CFG(      "sha256": "8349ebdd643f2c66da6b25789db7df3cc708a86c051c56207fde699156bfad8e",
       "component": "diffusion_transformer",
       "weight_modification": "quantization_only",
       "tiers": [
@@ -1719,9 +1733,9 @@ inline const std::string& default_models_json_seed() {
       "safety": "standard",
       "filename": "Wan2.2-TI2V-5B-Q6_K.gguf",
       "subdir": "diffusion",
-      "url": "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/57437632ddd08bdcbd1508c866aa22e126ed51d2/Wan2.2-TI2V-5B-Q6_K.gguf",
-    )LAIS_CFG";
-        s += R"LAIS_CFG(  "size_bytes": 4211683680,
+)LAIS_CFG",
+        R"LAIS_CFG(      "url": "https://huggingface.co/QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/57437632ddd08bdcbd1508c866aa22e126ed51d2/Wan2.2-TI2V-5B-Q6_K.gguf",
+      "size_bytes": 4211683680,
       "approx_gb": 4.2117,
       "description": "Wan 2.2 TI2V 5B Q6_K, upgraded from Q5_K_M. Compact text/image-to-video backbone; paired with the Wan 2.2 5B VAE.",
       "source_model": "QuantStack/Wan2.2-TI2V-5B-GGUF",
@@ -1923,10 +1937,10 @@ inline const std::string& default_models_json_seed() {
       "subdir": "music/standard",
       "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/Qwen3-Embedding-0.6B-Q8_0.gguf",
       "size_bytes": 784144960,
-      "approx_gb": 0.7841,
+)LAIS_CFG",
+        R"LAIS_CFG(      "approx_gb": 0.7841,
       "description": "Matching ACE-Step Qwen3-Embedding 0.6B Q8_0 text encoder.",
-      "source_model": "Serveurperso/ACE-St)LAIS_CFG";
-        s += R"LAIS_CFG(ep-1.5-GGUF",
+      "source_model": "Serveurperso/ACE-Step-1.5-GGUF",
       "sha256": "972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321",
       "tiers": [
         "eco",
@@ -2072,17 +2086,23 @@ inline const std::string& default_models_json_seed() {
       "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF"
     ],
     "limitations": [
-      "No universal SOTA winner can be established from model cards, especially across modalities and after quantization.",
-      "16 GiB fit is a memory plan, not a hardware-tested guarantee; apply the supplied input limits and one-pipeline loading policy.")LAIS_CFG";
-        s += R"LAIS_CFG(,
+)LAIS_CFG",
+        R"LAIS_CFG(      "No universal SOTA winner can be established from model cards, especially across modalities and after quantization.",
+      "16 GiB fit is a memory plan, not a hardware-tested guarantee; apply the supplied input limits and one-pipeline loading policy.",
       "Only a model catalog was supplied; application handling of these profiles and new metadata was not executable here."
     ]
   }
 }
-)LAIS_CFG";
-        return s;
+)LAIS_CFG"
+        };
+        std::size_t total = 0;
+        for (auto sv : kChunks) total += sv.size();
+        std::string res;
+        res.reserve(total);
+        for (auto sv : kChunks) res.append(sv.data(), sv.size());
+        return res;
     }();
-    return kData;
+    return kVal;
 }
 
 } // namespace lais

@@ -6,6 +6,7 @@
 #include "local_bridge.hpp"
 #include "python_runtime.hpp"
 #include "webui.hpp"
+#include <unordered_set>
 
 #ifdef _WIN32
 #include <shellapi.h>
@@ -542,6 +543,133 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
         return {200, "application/json", "{\"ok\":true}"};
     }
 
+    if (method == "GET" && path == "/api/models/assignments") {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfg_mu_);
+            cfg_.reload_if_changed();
+            c = cfg_;
+        }
+        std::unordered_set<std::string> catalog_rel_set;
+        for (const auto& m : c.models) {
+            std::string rel = m.subdir.empty() ? m.filename : (m.subdir + "/" + m.filename);
+            catalog_rel_set.insert(rel);
+        }
+        struct FoundModel {
+            std::string rel_path;
+            std::string filename;
+            std::string subdir;
+            double size_gb = 0.0;
+            bool is_catalog = false;
+        };
+        std::vector<FoundModel> found;
+        std::error_code ec;
+        if (fs::exists(c.models_dir, ec)) {
+            for (auto it = fs::recursive_directory_iterator(c.models_dir, ec);
+                 it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                if (ec || !it->is_regular_file(ec)) continue;
+                std::string ext = to_lower_ascii(it->path().extension().string());
+                if (ext != ".gguf" && ext != ".safetensors" && ext != ".bin" && ext != ".ckpt" && ext != ".pt") continue;
+                std::string fn = it->path().filename().string();
+                if (fn.ends_with(".part") || fn.starts_with("mmproj")) continue;
+                fs::path rel_p = fs::relative(it->path(), c.models_dir, ec);
+                if (ec) continue;
+                std::string rel_str = rel_p.generic_string();
+                std::string sub = rel_p.has_parent_path() ? rel_p.parent_path().generic_string() : "";
+                auto sz = fs::file_size(it->path(), ec);
+                FoundModel fm;
+                fm.rel_path = rel_str;
+                fm.filename = fn;
+                fm.subdir = sub;
+                fm.size_gb = ec ? 0.0 : (static_cast<double>(sz) / (1024.0 * 1024.0 * 1024.0));
+                fm.is_catalog = catalog_rel_set.count(rel_str) > 0;
+                found.push_back(std::move(fm));
+            }
+        }
+        std::sort(found.begin(), found.end(), [](const FoundModel& a, const FoundModel& b) {
+            if (a.is_catalog != b.is_catalog) return !a.is_catalog; // HF / custom models first
+            if (a.subdir != b.subdir) return a.subdir < b.subdir;
+            return a.filename < b.filename;
+        });
+
+        auto catalog_default_for = [&](const std::string& profile_key, const std::string& comp) -> std::string {
+            const auto& prof = c.generation_profile(profile_key);
+            if (const auto* rmap = prof.get("roles"); rmap && rmap->is_object()) {
+                std::string rkey = rmap->get_string(comp, "");
+                std::string fn = c.role_filename(rkey);
+                if (!fn.empty()) return fn;
+            }
+            return prof.get_string("label", "Auto Catalog");
+        };
+
+        struct RoleDef { std::string key; std::string profile; std::string comp; };
+        const std::vector<RoleDef> role_defs = {
+            {"chat",            "text_standard_high",    "model"},
+            {"chat_uncensored", "text_uncensored_high",  "model"},
+            {"coder",           "coder_standard_high",   "model"},
+            {"vision",          "vision_standard_high",  "model"},
+            {"image",           "image_standard_high",   "diffusion_model"},
+            {"image_uncensored","image_uncensored_high", "diffusion_model"},
+            {"video",           "video_standard_high",   "diffusion_model"},
+            {"music",           "music_standard_high",   "diffusion_model"}
+        };
+
+        std::ostringstream o;
+        o << "{\"ok\":true,\"roles\":[";
+        for (std::size_t i = 0; i < role_defs.size(); ++i) {
+            if (i > 0) o << ",";
+            const auto& rd = role_defs[i];
+            std::string assigned;
+            if (auto it = c.model_assignments.find(rd.key); it != c.model_assignments.end()) {
+                assigned = it->second;
+            }
+            o << "{"
+              << "\"key\":\"" << json::escape(rd.key) << "\","
+              << "\"assigned\":\"" << json::escape(assigned) << "\","
+              << "\"default_label\":\"" << json::escape(catalog_default_for(rd.profile, rd.comp)) << "\""
+              << "}";
+        }
+        o << "],\"available_models\":[";
+        for (std::size_t i = 0; i < found.size(); ++i) {
+            if (i > 0) o << ",";
+            const auto& fm = found[i];
+            o << "{"
+              << "\"rel_path\":\"" << json::escape(fm.rel_path) << "\","
+              << "\"filename\":\"" << json::escape(fm.filename) << "\","
+              << "\"subdir\":\"" << json::escape(fm.subdir) << "\","
+              << "\"size_gb\":" << std::fixed << std::setprecision(2) << fm.size_gb << ","
+              << "\"source\":\"" << (fm.is_catalog ? "catalog" : "huggingface") << "\""
+              << "}";
+        }
+        o << "]}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && path == "/api/models/assignments") {
+        json::Value j = json::parse(body);
+        if (!j.is_object()) {
+            return {400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}"};
+        }
+        Config updated;
+        {
+            std::lock_guard<std::mutex> lk(cfg_mu_);
+            if (j.get_bool("reset", false)) {
+                cfg_.model_assignments.clear();
+            } else if (const json::Value* ma = j.get("assignments"); ma && ma->is_object()) {
+                cfg_.model_assignments.clear();
+                for (const auto& [k, v] : std::get<json::Object>(ma->v)) {
+                    std::string val = trim_copy(v.as_string());
+                    if (!val.empty() && val != "auto" && val.find("..") == std::string::npos) {
+                        cfg_.model_assignments[k] = val;
+                    }
+                }
+            }
+            cfg_.save_config_file();
+            updated = cfg_;
+        }
+        coord_.update_config(updated);
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+
     // Settings API (Custom paths, Python executable, VRAM chunked offload, HF Token)
     if (method == "GET" && path == "/api/settings") {
         Config c;
@@ -576,6 +704,7 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
           << "\"custom_workspaces_dir\":\"" << json::escape(c.custom_workspaces_dir) << "\","
           << "\"custom_memory_dir\":\"" << json::escape(c.custom_memory_dir) << "\","
           << "\"vram_chunk_offload\":" << (c.vram_chunk_offload ? "true" : "false") << ","
+          << "\"experimental_parallel_exec\":" << (c.experimental_parallel_exec ? "true" : "false") << ","
           << "\"default_uncensored\":" << (c.default_uncensored ? "true" : "false") << ","
           << "\"hf_token_set\":" << (!c.hf_token.empty() ? "true" : "false")
           << "}";
@@ -599,6 +728,7 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             if (j.get("custom_workspaces_dir")) cfg_.custom_workspaces_dir = trim_copy(j.get_string("custom_workspaces_dir", ""));
             if (j.get("custom_memory_dir"))     cfg_.custom_memory_dir     = trim_copy(j.get_string("custom_memory_dir", ""));
             if (j.get("vram_chunk_offload"))    cfg_.vram_chunk_offload    = j.get_bool("vram_chunk_offload", cfg_.vram_chunk_offload);
+            if (j.get("experimental_parallel_exec")) cfg_.experimental_parallel_exec = j.get_bool("experimental_parallel_exec", cfg_.experimental_parallel_exec);
             if (j.get("default_uncensored"))    cfg_.default_uncensored    = j.get_bool("default_uncensored", cfg_.default_uncensored);
             if (const json::Value* tk = j.get("hf_token"); tk && tk->is_string()) {
                 std::string tval = trim_copy(tk->as_string());
@@ -1008,6 +1138,13 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
             json::Value j = json::parse(body);
             return {200, "application/json",
                     ChatStore::create_session_json(c, j.get_string("title", ""))};
+        }
+        if (method == "POST" && path == "/api/chats/rename") {
+            Config c;
+            { std::lock_guard<std::mutex> lk(cfg_mu_); c = cfg_; }
+            json::Value j = json::parse(body);
+            return {200, "application/json",
+                    ChatStore::rename_session_json(c, j.get_string("chat_id", j.get_string("id", "")), j.get_string("title", ""))};
         }
         if (method == "POST" && path == "/api/chats/branch") {
             Config c;

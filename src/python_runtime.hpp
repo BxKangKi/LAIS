@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.2 - Portable Python Runtime, Per-Chat Venv & Cache
+// LAIS (Local AI Studio) v3.9.3 - Portable Python Runtime, Per-Chat Venv & Cache
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once

@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.2 - In-Process Local IPC API Dispatcher
+// LAIS (Local AI Studio) v3.9.3 - In-Process Local IPC API Dispatcher
 // (Zero HTTP server, built-in model/HF manager, Python venvs, Settings & Cache)
 // SPDX-License-Identifier: MIT
 // ==============================================================================

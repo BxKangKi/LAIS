@@ -324,6 +324,17 @@ static fs::path profile_path(const Config& cfg, const json::Value& profile, std:
     return {}; // A missing or wrong-mode assignment is never replaced by another mode.
 }
 
+static fs::path resolve_assigned_model_path(const Config& cfg, std::string_view feature_key) {
+    auto it = cfg.model_assignments.find(std::string(feature_key));
+    if (it == cfg.model_assignments.end()) return {};
+    const std::string& rel = it->second;
+    if (rel.empty() || rel == "auto" || rel.find("..") != std::string::npos) return {};
+    std::error_code ec;
+    fs::path p = fs::path(cfg.models_dir) / fs::path(rel);
+    if (fs::exists(p, ec) && fs::is_regular_file(p, ec)) return p;
+    return {};
+}
+
 static double profile_number(const json::Value& profile, std::string_view key, double fallback) {
     const auto* value = profile.get(key);
     return value ? value->as_double(fallback) : fallback;
@@ -831,9 +842,15 @@ InferenceCoordinator::RouteDecision InferenceCoordinator::select_text_model_lock
     const bool mem_allows_high = enough_ram && reclaimable_vram_mb >= high_vram_min;
     const bool use_high = eff_tier != "eco" && mem_allows_high;
     const auto& profile = mode_profile(cfg_, kind, uncensored, use_high ? "high" : "eco");
-    const fs::path chosen = resolve_llm_role(use_high ? "high" : "eco");
+    const std::string assign_key = has_image ? "vision"
+                                 : (task_mode == "coder" ? "coder"
+                                 : (uncensored ? "chat_uncensored" : "chat"));
+    const fs::path assigned_llm = resolve_assigned_model_path(cfg_, assign_key);
+    const fs::path chosen = !assigned_llm.empty() ? assigned_llm : resolve_llm_role(use_high ? "high" : "eco");
     const std::string mode_tag = uncensored ? " [🔓 UNCENSORED]" : " [🛡️ STANDARD]";
-    d.selected_tier = (use_high ? "HIGH (" : "ECO (") + profile.get_string("label", chosen.filename().string()) + ")" + mode_tag;
+    d.selected_tier = !assigned_llm.empty()
+        ? ("ASSIGNED (" + chosen.filename().string() + ")" + mode_tag)
+        : ((use_high ? "HIGH (" : "ECO (") + profile.get_string("label", chosen.filename().string()) + ")" + mode_tag);
     d.model_name = chosen.filename().string();
     d.model_path = chosen.string();
     if (has_image) {
@@ -2127,7 +2144,8 @@ std::string InferenceCoordinator::handle_image_generation(
     const bool use_high = eff_tier != "eco" && mem_allows_high;
     const auto& profile = mode_profile(cfg_, "image", uncensored, use_high ? "high" : "eco");
     const std::string family = profile.get_string("family");
-    const fs::path chosen_unet = profile_path(cfg_, profile, "diffusion_model");
+    const fs::path assigned_img = resolve_assigned_model_path(cfg_, uncensored ? "image_uncensored" : "image");
+    const fs::path chosen_unet = !assigned_img.empty() ? assigned_img : profile_path(cfg_, profile, "diffusion_model");
     const fs::path vae = profile_path(cfg_, profile, "vae");
     const fs::path encoder = profile_path(cfg_, profile, family == "flux1" ? "t5xxl" : "llm");
     const fs::path clip_l = profile_path(cfg_, profile, "clip_l");
@@ -2423,7 +2441,8 @@ std::string InferenceCoordinator::handle_video_generation(
         route.mem_before.dram_avail_mb >= profile_minimum(high_profile, "min_dram_mb", cfg_.dram_high_vid_min_mb);
     const bool use_high = eff_tier != "eco" && mem_allows_high;
     const auto& profile = mode_profile(cfg_, "video", uncensored, use_high ? "high" : "eco");
-    const fs::path chosen_wan = profile_path(cfg_, profile, "diffusion_model");
+    const fs::path assigned_vid = resolve_assigned_model_path(cfg_, "video");
+    const fs::path chosen_wan = !assigned_vid.empty() ? assigned_vid : profile_path(cfg_, profile, "diffusion_model");
     const fs::path chosen_umt5 = profile_path(cfg_, profile, "t5xxl");
     const fs::path wan_vae = profile_path(cfg_, profile, "vae");
     const int64_t eff_seed = seed >= 0 ? seed : generate_random_seed();
@@ -2828,7 +2847,8 @@ std::string InferenceCoordinator::handle_music_generation(
     const bool use_high = eff_tier != "eco" && mem_allows_high;
     const auto& profile = mode_profile(cfg_, "music", uncensored, use_high ? "high" : "eco");
     const fs::path chosen_lm = profile_path(cfg_, profile, "lm");
-    const fs::path chosen_dit = profile_path(cfg_, profile, "diffusion_model");
+    const fs::path assigned_mus = resolve_assigned_model_path(cfg_, "music");
+    const fs::path chosen_dit = !assigned_mus.empty() ? assigned_mus : profile_path(cfg_, profile, "diffusion_model");
     const fs::path text_enc = profile_path(cfg_, profile, "llm");
     const fs::path ace_vae = profile_path(cfg_, profile, "vae");
     const fs::path mus_dir = chosen_lm.parent_path();
@@ -3182,15 +3202,16 @@ bool InferenceCoordinator::ensure_llama_server_locked(
     cmd_line << shell_quote(bin.string())
              << " --host 127.0.0.1 --port " << port_str
              << " -m " << shell_quote(model_path);
+    const std::string par_str = cfg_.experimental_parallel_exec ? "2" : "1";
     if (low_vram_offload) {
         std::string ngl_str = (ngl_override >= 0) ? std::to_string(ngl_override) : "16";
-        cmd_line << " -c " << ctx_str << " --parallel 1 -b " << batch_str << " -ub " << ubatch_str
+        cmd_line << " -c " << ctx_str << " --parallel " << par_str << " -b " << batch_str << " -ub " << ubatch_str
                  << " -fa on --fit on --gpu-layers " << ngl_str
                  << " --device CUDA0 --cache-type-k " << kv_type << " --cache-type-v " << kv_type
                  << " --ctx-checkpoints 0 --no-warmup --load-mode mmap --jinja"
                  << " --slot-save-path " << shell_quote(cfg_.vram_chunks_dir);
     } else {
-        cmd_line << " -c " << ctx_str << " --parallel 1 -b " << batch_str << " -ub " << ubatch_str
+        cmd_line << " -c " << ctx_str << " --parallel " << par_str << " -b " << batch_str << " -ub " << ubatch_str
                  << " -fa on --fit off --gpu-layers all --device CUDA0"
                  << " --cache-type-k " << kv_type << " --cache-type-v " << kv_type
                  << " --ctx-checkpoints 0 --no-warmup --load-mode mmap --jinja";
@@ -3275,7 +3296,7 @@ bool InferenceCoordinator::ensure_llama_server_locked(
             "--port", port_str,
             "-m", model_path,
             "-c", ctx_str,
-            "--parallel", "1",
+            "--parallel", cfg_.experimental_parallel_exec ? "2" : "1",
             "-b", batch_str,
             "-ub", ubatch_str,
             "--fit", low_vram_offload ? "on" : "off",

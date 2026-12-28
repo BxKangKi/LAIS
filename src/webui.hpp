@@ -1,6 +1,6 @@
 #pragma once
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.2 - Embedded Local Web UI
+// LAIS (Local AI Studio) v3.9.3 - Embedded Local Web UI
 // Chunked into <12KB string_view literals for MSVC C2026 compliance.
 // SPDX-License-Identifier: MIT
 // ==============================================================================
@@ -276,14 +276,14 @@ details.prompt-box summary {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .code-block {
-)LAIS_HTML",
-            R"LAIS_HTML(  margin: 10px 0; border-radius: 10px; overflow: hidden;
+  margin: 10px 0; border-radius: 10px; overflow: hidden;
   border: 1px solid var(--border); background: var(--code-bg);
 }
 .code-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 5px 10px; background: rgba(148, 163, 184, 0.07);
-  border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-faint);
+)LAIS_HTML",
+            R"LAIS_HTML(  border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-faint);
 }
 .code-block pre {
   margin: 0; padding: 11px 13px; overflow-x: auto;
@@ -446,6 +446,87 @@ details.prompt-box summary {
   aside.sidebar { display: none; }
   .meters { display: none; }
 }
+
+/* Collapsible Generation Queue Bar */
+.queue-bar {
+  margin: 8px 16px 0; border-radius: 10px; border: 1px solid var(--border-strong);
+  background: var(--panel); box-shadow: 0 2px 10px rgba(0,0,0,0.12); overflow: hidden;
+  flex-shrink: 0;
+}
+.queue-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 12px; background: var(--panel-2); cursor: pointer; user-select: none;
+  font-size: 12.5px; font-weight: 600;
+}
+.queue-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.queue-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.queue-head button { padding: 3px 8px; font-size: 11.5px; }
+.queue-list {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 8px 10px; max-height: 180px; overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.queue-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 9px; border-radius: 8px; background: var(--panel-2);
+  border: 1px solid var(--border); font-size: 12px;
+}
+.queue-item-info { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
+.queue-item-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.queue-item-chat { font-size: 11px; color: var(--text-faint); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.queue-pill {
+  font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; flex-shrink: 0;
+}
+.queue-pill.running { background: rgba(59,130,246,0.16); color: var(--accent); border: 1px solid rgba(59,130,246,0.35); }
+.queue-pill.queued  { background: rgba(245,158,11,0.14); color: var(--amber); border: 1px solid rgba(245,158,11,0.32); }
+.queue-pill.paused  { background: rgba(148,163,184,0.16); color: var(--text-sec); border: 1px solid var(--border-strong); }
+
+/* Chat list three-dot button & floating menu */
+.chat-item-more {
+  opacity: 0.65; background: transparent; border: none; color: var(--text-sec);
+  padding: 2px 6px; border-radius: 6px; font-size: 15px; line-height: 1; cursor: pointer;
+  flex-shrink: 0;
+}
+.chat-item:hover .chat-item-more, .chat-item.active .chat-item-more { opacity: 1; }
+.chat-item-more:hover { background: var(--panel-2); color: var(--text); }
+.chat-popover {
+  position: fixed; z-index: 130; min-width: 148px; padding: 5px;
+  border-radius: 10px; background: var(--panel); border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 2px;
+}
+.chat-popover button {
+  width: 100%; text-align: left; background: transparent; border: none;
+  padding: 7px 10px; border-radius: 7px; font-size: 12.5px; color: var(--text);
+  display: flex; align-items: center; gap: 6px;
+}
+.chat-popover button:hover { background: var(--panel-2); }
+.chat-popover button.danger-item { color: var(--red, #ef4444); }
+
+/* Hugging Face inline expandable card */
+.hf-card {
+  display: flex; flex-direction: column; border-radius: 9px;
+  background: var(--panel); border: 1px solid var(--border); overflow: hidden;
+}
+.hf-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px;
+}
+.hf-inline-files {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 12px 10px; background: var(--panel-2);
+  border-top: 1px solid var(--border);
+}
+
+/* Model Role Assignment rows */
+.assign-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--border);
+}
+.assign-row-label { display: flex; flex-direction: column; gap: 2px; min-width: 185px; flex: 1; }
+.assign-row-label strong { font-size: 13px; }
+.assign-row-label span { font-size: 11px; color: var(--text-faint); }
+.assign-row select { flex: 1.4; min-width: 220px; max-width: 380px; }
+
 </style>
 </head>
 <body>
@@ -454,12 +535,13 @@ details.prompt-box summary {
     <div class="brand">
       <span class="brand-dot" id="statusDot"></span>
       <span>LAIS</span>
-      <span class="brand-ver">v3.9</span>
+      <span class="brand-ver">v3.9.3</span>
       <span class="status-pill" id="statusText" data-i18n="status.idle">대기 중</span>
     </div>
     <div class="meters">
       <div class="meter">
-        <span data-i18n="status.vram">GPU</span>
+)LAIS_HTML",
+            R"LAIS_HTML(        <span data-i18n="status.vram">GPU</span>
         <div class="meter-bar"><div class="meter-fill" id="vramBar"></div></div>
         <span id="vramLabel">-</span>
       </div>
@@ -489,6 +571,21 @@ details.prompt-box summary {
       <div class="secret-banner hidden" id="secretBanner">
         <span data-i18n="secret.banner">🕵️ 시크릿 모드 활성화됨 — 대화 내용·메모리·생성된 결과물이 저장되지 않습니다. 필요한 파일은 종료 전에 다운로드해 주세요.</span>
         <button type="button" class="danger" id="secretBannerExitBtn" data-i18n="secret.exit_btn">시크릿 모드 종료</button>
+      </div>
+      <div class="queue-bar hidden" id="queueBar">
+        <div class="queue-head" id="queueHead">
+          <div class="queue-head-left">
+            <span id="queueChevron">▾</span>
+            <span data-i18n="queue.title">생성 대기열</span>
+            <span class="badge" id="queueCountBadge">0</span>
+            <span class="badge warn hidden" id="queueParallelBadge" data-i18n="queue.parallel_badge">🧪 동시실행</span>
+          </div>
+          <div class="queue-head-right">
+            <button type="button" id="queuePauseBtn" data-i18n="queue.pause">⏸ 일시정지</button>
+            <button type="button" class="danger" id="queueClearBtn" data-i18n="queue.clear">전체 취소</button>
+          </div>
+        </div>
+        <div class="queue-list" id="queueList"></div>
       </div>
       <div class="messages" id="messagesScroll">
         <div class="messages-inner" id="messagesInner"></div>
@@ -526,8 +623,7 @@ details.prompt-box summary {
                 <option value="120">120s</option>
               </select>
             </div>
-)LAIS_HTML",
-            R"LAIS_HTML(            <label class="toggle-pill" data-i18n-title="reasoning.tooltip">
+            <label class="toggle-pill" data-i18n-title="reasoning.tooltip">
               <input type="checkbox" id="reasoningToggle" checked>
               <span data-i18n="reasoning.label">추론</span>
             </label>
@@ -617,6 +713,13 @@ details.prompt-box summary {
           </label>
           <div class="field-hint" data-i18n="settings.vram_offload_desc">VRAM이 부족할 때 레이어·KV 캐시·영상 청크를 LAIS 임시 폴더로 분산 처리합니다.</div>
         </div>
+        <div class="card-box">
+          <label class="toggle-pill" style="border:none;background:transparent;padding:0">
+            <input type="checkbox" id="experimentalParallelToggle">
+            <span style="font-weight:600" data-i18n="settings.experimental_parallel">🧪 [실험적] 대기열 동시 실행 잠금 해제 (최대 2개)</span>
+          </label>
+          <div class="field-hint" data-i18n="settings.experimental_parallel_desc">기본값(1회 1작업 순차 실행)을 해제해 최대 2개 요청을 동시에 실행합니다. VRAM/DRAM 사용량이 크게 증가할 수 있습니다.</div>
+        </div>
         <div class="field-row">
           <label data-i18n="settings.hf_token">Hugging Face 액세스 토큰 (선택)</label>
           <input type="password" id="hfTokenInput" data-i18n-placeholder="settings.hf_token_placeholder">
@@ -655,7 +758,8 @@ details.prompt-box summary {
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_memory">메모리·파인튜닝 폴더</label>
-          <input type="text" id="pathMemoryInput" class="path-input">
+)LAIS_HTML",
+            R"LAIS_HTML(          <input type="text" id="pathMemoryInput" class="path-input">
         </div>
         <div class="inline-row">
           <button class="primary" id="savePathsBtn" data-i18n="settings.save_paths">경로 설정 저장</button>
@@ -738,8 +842,7 @@ details.prompt-box summary {
       </div>
 
       <!-- Memory & Fine-Tuning Tab -->
-)LAIS_HTML",
-            R"LAIS_HTML(      <div class="tab-pane" id="tab-memory">
+      <div class="tab-pane" id="tab-memory">
         <div class="card-box">
           <strong data-i18n="settings.memory_title">사용자 메모리 & 파인튜닝 데이터셋 (LAIS/memory)</strong>
           <div class="field-hint" data-i18n="settings.memory_desc">원본 모델 가중치는 절대 수정하지 않고, 사용자 선호/기억(profile_memory.json)과 LoRA 파인튜닝용 대화 데이터셋(finetune_dataset.jsonl)을 LAIS/memory 폴더에 별도 저장합니다.</div>
@@ -778,6 +881,7 @@ details.prompt-box summary {
     </div>
     <div class="modal-tabs" id="modelsTabs">
       <button class="tab-btn active" data-tab="catalog" data-i18n="models.tab_catalog">기본 카탈로그</button>
+      <button class="tab-btn" data-tab="assign" data-i18n="models.tab_assign">🎯 기능별 모델 할당</button>
       <button class="tab-btn" data-tab="hf" data-i18n="models.tab_hf">🤗 Hugging Face 직접 다운로드</button>
     </div>
     <div class="modal-body">
@@ -800,6 +904,16 @@ details.prompt-box summary {
         <div id="catalogList" style="display:flex;flex-direction:column;gap:8px"></div>
       </div>
 
+      <!-- Role Assignment Tab -->
+      <div class="tab-pane" id="mtab-assign">
+        <div class="field-hint" data-i18n="models.assign_desc">각 기능에 사용할 모델을 지정합니다. Hugging Face에서 다운로드한 모델도 바로 할당할 수 있으며, 기본값은 카탈로그 모델이 자동 할당됩니다.</div>
+        <div id="assignList" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div class="inline-row" style="justify-content:flex-end;margin-top:6px">
+          <button type="button" id="resetAssignBtn" data-i18n="models.assign_reset">↺ 기본값 복원</button>
+          <button type="button" class="primary" id="saveAssignBtn" data-i18n="models.assign_save">💾 할당 저장</button>
+        </div>
+      </div>
+
       <!-- Hugging Face Direct Tab -->
       <div class="tab-pane" id="mtab-hf">
         <div class="inline-row">
@@ -814,13 +928,6 @@ details.prompt-box summary {
           <button class="primary" id="hfSearchBtn" data-i18n="models.hf_search_btn">검색</button>
         </div>
         <div id="hfResultsList" style="display:flex;flex-direction:column;gap:8px"></div>
-        <div id="hfFilesBox" class="card-box hidden">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong id="hfSelectedRepo">-</strong>
-            <button class="ghost" id="hfFilesCloseBtn">✕</button>
-          </div>
-          <div id="hfFilesList" style="display:flex;flex-direction:column;gap:6px"></div>
-        </div>
       </div>
     </div>
   </div>
@@ -843,10 +950,31 @@ details.prompt-box summary {
   </div>
 </div>
 
+<!-- Rename Chat Modal -->
+<div class="modal-backdrop" id="renameModal" role="dialog" aria-modal="true" aria-labelledby="renameTitle">
+  <div class="modal compact">
+    <div class="modal-head">
+      <h3 id="renameTitle" data-i18n="chats.rename_title">대화 제목 수정</h3>
+      <button class="ghost" id="renameCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="text" id="renameInput" maxlength="120" data-i18n-placeholder="chats.rename_placeholder">
+    </div>
+    <div class="modal-foot">
+      <button id="renameCancelBtn" data-i18n="confirm.cancel">취소</button>
+      <button class="primary" id="renameSaveBtn" data-i18n="chats.rename_save">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- Floating Chat Context Menu -->
+<div class="chat-popover hidden" id="chatContextMenu" role="menu"></div>
+
 <div class="toast" id="toast"></div>
 
 <script>
-// Native IPC bridge (Windows WebView2 & Linux WebKitGTK) — zero HTTP server.
+)LAIS_HTML",
+            R"LAIS_HTML(// Native IPC bridge (Windows WebView2 & Linux WebKitGTK) — zero HTTP server.
 (function() {
   const hasWin = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
   const hasGtk = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lais);
@@ -969,8 +1097,7 @@ function setTheme(theme) {
   document.documentElement.setAttribute('data-theme', t);
   localStorage.setItem('lais_theme', t);
   document.getElementById('themeDarkBtn').classList.toggle('primary', t === 'dark');
-)LAIS_HTML",
-            R"LAIS_HTML(  document.getElementById('themeLightBtn').classList.toggle('primary', t === 'light');
+  document.getElementById('themeLightBtn').classList.toggle('primary', t === 'light');
 }
 
 let isUncensored = localStorage.getItem('lais_uncensored') === '1';
@@ -1130,7 +1257,8 @@ function renderMessages() {
     if (m.role === 'assistant') {
       // Faint engine / routing details
       const metaBits = [];
-      const eng = m.selected_model || m.engine || '';
+)LAIS_HTML",
+            R"LAIS_HTML(      const eng = m.selected_model || m.engine || '';
       const tierTxt = m.selected_tier || m.tier || '';
       const routeTxt = m.routing_reason || m.route || '';
       if (eng) metaBits.push(eng);
@@ -1226,8 +1354,7 @@ function renderMessages() {
           const det = document.createElement('details');
           det.className = 'think-box prompt-box';
           det.innerHTML = `<summary><span>${escHtml(tUi('media.prompt_show'))}</span><span class="meta-sep">·</span><span class="prompt-preview">${escHtml(preview)}</span></summary><div class="think-content">${escHtml(rawPrompt)}</div>`;
-)LAIS_HTML",
-            R"LAIS_HTML(          bubble.appendChild(det);
+          bubble.appendChild(det);
         }
       } else {
         const body = document.createElement('div');
@@ -1319,6 +1446,128 @@ function showConfirmModal(opts = {}) {
   });
 }
 
+let cachedChatList = [];
+let genQueue = [];
+let queuePaused = false;
+let queueCollapsed = false;
+let queueSeq = 0;
+
+function getMaxConcurrent() {
+  return (currentSettings && currentSettings.experimental_parallel_exec) ? 2 : 1;
+}
+
+function getChatTitleById(chatId, fallback) {
+  if (!chatId) return fallback || tUi('chats.new');
+  const found = cachedChatList.find(c => c.id === chatId);
+  return (found && found.title) ? found.title : (fallback || chatId);
+}
+
+function closeChatContextMenu() {
+  const menu = document.getElementById('chatContextMenu');
+  if (menu) { menu.classList.add('hidden'); menu.innerHTML = ''; }
+}
+document.addEventListener('click', (ev) => {
+  const menu = document.getElementById('chatContextMenu');
+  if (menu && !menu.classList.contains('hidden') && !menu.contains(ev.target) && !ev.target.closest('.chat-item-more')) {
+    closeChatContextMenu();
+  }
+});
+
+function showRenameModal(chatObj) {
+  return new Promise(resolve => {
+    const modal = document.getElementById('renameModal');
+    const inp = document.getElementById('renameInput');
+    const saveBtn = document.getElementById('renameSaveBtn');
+    const cancelBtn = document.getElementById('renameCancelBtn');
+    const closeBtn = document.getElementById('renameCloseBtn');
+    inp.value = chatObj.title || '';
+    modal.classList.add('open');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    const cleanup = (val) => {
+      modal.classList.remove('open');
+      saveBtn.onclick = null; cancelBtn.onclick = null; closeBtn.onclick = null;
+      inp.onkeydown = null;
+      resolve(val);
+    };
+    const submit = () => {
+      const v = inp.value.trim();
+      if (!v) return;
+      cleanup(v);
+    };
+    saveBtn.onclick = submit;
+    cancelBtn.onclick = () => cleanup(null);
+    closeBtn.onclick = () => cleanup(null);
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); cleanup(null); }
+    };
+  });
+}
+
+function openChatContextMenu(anchorBtn, c) {
+  const menu = document.getElementById('chatContextMenu');
+  const rect = anchorBtn.getBoundingClientRect();
+  menu.innerHTML = '';
+
+  const renBtn = document.createElement('button');
+  renBtn.type = 'button';
+  renBtn.textContent = tUi('chats.rename');
+  renBtn.onclick = async () => {
+    closeChatContextMenu();
+    const newTitle = await showRenameModal(c);
+    if (!newTitle || newTitle === c.title) return;
+    const r = await fetch('/api/chats/rename', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ chat_id: c.id, title: newTitle })
+    });
+    if (r.ok) {
+)LAIS_HTML",
+            R"LAIS_HTML(      genQueue.forEach(j => { if (j.chatId === c.id) j.chatTitle = newTitle; });
+      renderQueueBar();
+      showToast(tUi('chats.renamed'));
+      refreshChats();
+    }
+  };
+
+  const delBtn = document.createElement('button');
+  delBtn.type = 'button';
+  delBtn.className = 'danger-item';
+  delBtn.textContent = '🗑 ' + tUi('chats.delete');
+  delBtn.onclick = async () => {
+    closeChatContextMenu();
+    if (genQueue.some(j => j.chatId === c.id && j.status === 'running')) {
+      showToast(tUi('chats.delete_busy'));
+      return;
+    }
+    const ok = await showConfirmModal({
+      title: tUi('chats.confirm_delete_title'),
+      message: tUi('chats.confirm_delete', { title: c.title || c.id }),
+      confirmLabel: tUi('confirm.delete'),
+      danger: true
+    });
+    if (!ok) return;
+    // Cancel any queued jobs for this deleted chat
+    genQueue = genQueue.filter(j => j.chatId !== c.id);
+    renderQueueBar();
+    const res = await fetch('/api/chats/' + encodeURIComponent(c.id), { method: 'DELETE' });
+    if (res.ok && currentChatId === c.id) {
+      currentChatId = '';
+      currentMessages = [];
+      renderMessages();
+    }
+    refreshChats();
+  };
+
+  menu.appendChild(renBtn);
+  menu.appendChild(delBtn);
+  menu.classList.remove('hidden');
+  const left = Math.min(window.innerWidth - 165, Math.max(8, rect.right - 148));
+  const top = Math.min(window.innerHeight - 96, rect.bottom + 4);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+
 let refreshChatsSeq = 0;
 async function refreshChats() {
   const seq = ++refreshChatsSeq;
@@ -1330,6 +1579,7 @@ async function refreshChats() {
     const list = document.getElementById('chatList');
     list.innerHTML = '';
     const chats = data.chats || [];
+    cachedChatList = chats;
     if (!chats.length) {
       list.innerHTML = `<div class="chats-empty">${escHtml(tUi('chats.empty'))}</div>`;
       return;
@@ -1338,43 +1588,23 @@ async function refreshChats() {
     chats.forEach(c => {
       const el = document.createElement('div');
       el.className = 'chat-item' + (c.id === currentChatId ? ' active' : '');
+      const hasJob = genQueue.some(j => j.chatId === c.id && (j.status === 'running' || j.status === 'queued'));
       const title = document.createElement('span');
       title.className = 'chat-item-title';
-      title.textContent = c.title || c.id;
+      title.textContent = (hasJob ? '⏳ ' : '') + (c.title || c.id);
       title.title = tUi('chats.count', {title: c.title || c.id, count: c.message_count ?? c.count ?? 0});
-      const del = document.createElement('button');
-      del.className = 'chat-item-del';
-      del.textContent = '✕';
-      del.title = tUi('chats.delete');
-      del.onclick = async (ev) => {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'chat-item-more';
+      more.textContent = '⋮';
+      more.title = tUi('chats.menu_tooltip');
+      more.onclick = (ev) => {
         ev.stopPropagation();
-        if (isBusy && currentChatId === c.id) {
-          showToast(tUi('chats.delete_busy'));
-          return;
-        }
-        const ok = await showConfirmModal({
-          title: tUi('chats.confirm_delete_title'),
-          message: tUi('chats.confirm_delete', { title: c.title || c.id }),
-          confirmLabel: tUi('confirm.delete'),
-          danger: true
-        });
-        if (!ok) return;
-        del.disabled = true;
-        try {
-          const res = await fetch('/api/chats/' + encodeURIComponent(c.id), { method: 'DELETE' });
-          if (res.ok && currentChatId === c.id) {
-            currentChatId = '';
-            currentMessages = [];
-            renderMessages();
-          }
-          refreshChats();
-        } finally {
-          del.disabled = false;
-        }
+        openChatContextMenu(more, c);
       };
       el.onclick = () => openChat(c.id);
       el.appendChild(title);
-      el.appendChild(del);
+      el.appendChild(more);
       frag.appendChild(el);
     });
     list.appendChild(frag);
@@ -1382,7 +1612,7 @@ async function refreshChats() {
 }
 
 async function openChat(id) {
-  if (isBusy) return;
+  closeChatContextMenu();
   if (isSecretMode) {
     const left = await requestExitSecretMode();
     if (!left) return;
@@ -1392,8 +1622,16 @@ async function openChat(id) {
     if (!r.ok) return;
     const data = await r.json();
     currentChatId = data.id || id;
-    currentMessages = data.messages || [];
+    currentMessages = (data.messages || []).slice();
+    // Re-attach any active or queued job bubbles for this chat so live progress is visible
+    genQueue.forEach(j => {
+      if (!j.isSecret && j.chatId === currentChatId && (j.status === 'running' || j.status === 'queued')) {
+        currentMessages.push(j.userMsg);
+        currentMessages.push(j.asstMsg);
+      }
+    });
     renderMessages();
+    updateBusyIndicators();
     refreshChats();
   } catch {}
 }
@@ -1415,18 +1653,172 @@ async function branchChat(idx, editBefore) {
   }
 }
 
+function updateBusyIndicators() {
+  const runningCount = genQueue.filter(j => j.status === 'running').length;
+  const queuedCount = genQueue.filter(j => j.status === 'queued').length;
+  isBusy = runningCount > 0;
+  const activeHere = genQueue.find(j => j.status === 'running' && (j.isSecret ? isSecretMode : (!isSecretMode && j.chatId === currentChatId)));
+  // Always keep sendBtn enabled so users can enqueue new prompts anytime; show stopBtn if this chat has a running job
+  document.getElementById('sendBtn').classList.remove('hidden');
+  document.getElementById('stopBtn').classList.toggle('hidden', !activeHere);
+  currentRequestId = activeHere ? activeHere.requestId : '';
+  const stEl = document.getElementById('statusText');
+  if (runningCount > 0) {
+    stEl.textContent = tUi('status.routing') + (queuedCount > 0 ? ` (+${queuedCount})` : '');
+  } else if (queuedCount > 0 && queuePaused) {
+    stEl.textContent = tUi('queue.paused') + ` (${queuedCount})`;
+  } else {
+    stEl.textContent = tUi('status.idle');
+  }
+}
 function setBusy(busy) {
   isBusy = busy;
-  document.getElementById('sendBtn').classList.toggle('hidden', busy);
-  document.getElementById('stopBtn').classList.toggle('hidden', !busy);
-  document.getElementById('statusText').textContent = tUi(busy ? 'status.routing' : 'status.idle');
+  updateBusyIndicators();
+}
+
+function renderQueueBar() {
+  const bar = document.getElementById('queueBar');
+  const list = document.getElementById('queueList');
+  const badge = document.getElementById('queueCountBadge');
+  const parBadge = document.getElementById('queueParallelBadge');
+  const pauseBtn = document.getElementById('queuePauseBtn');
+  const chev = document.getElementById('queueChevron');
+
+  if (!genQueue.length) {
+    bar.classList.add('hidden');
+    updateBusyIndicators();
+    return;
+  }
+  bar.classList.remove('hidden');
+  const runningCnt = genQueue.filter(j => j.status === 'running').length;
+  const queuedCnt = genQueue.filter(j => j.status === 'queued').length;
+  badge.textContent = `${tUi('queue.running')} ${runningCnt} · ${tUi('queue.queued')} ${queuedCnt}`;
+  parBadge.classList.toggle('hidden', !(currentSettings && currentSettings.experimental_parallel_exec));
+  pauseBtn.textContent = queuePaused ? tUi('queue.resume') : tUi('queue.pause');
+  chev.textContent = queueCollapsed ? '▸' : '▾';
+  list.classList.toggle('hidden', queueCollapsed);
+
+  list.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  genQueue.forEach(job => {
+    const row = document.createElement('div');
+    row.className = 'queue-item';
+    const pillCls = job.status === 'running' ? 'running' : (queuePaused ? 'paused' : 'queued');
+    const pillTxt = job.status === 'running' ? tUi('queue.running') : (queuePaused ? tUi('queue.paused') : tUi('queue.queued'));
+    const taskIcon = job.task === 'image' ? '🎨' : job.task === 'video' ? '🎬' : job.task === 'music' ? '🎵' : job.task === 'coder' ? '💻' : '💬';
+    row.innerHTML = `<div class="queue-item-info">
+      <span class="queue-pill ${pillCls}">${escHtml(pillTxt)}</span>
+      <span>${taskIcon}</span>
+      <span class="queue-item-chat" title="${escHtml(job.chatTitle)}">${escHtml(job.chatTitle)}</span>
+      <span class="queue-item-text">${escHtml(job.prompt)}</span>
+    </div>`;
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ghost';
+    cancelBtn.style.padding = '2px 7px';
+    cancelBtn.style.fontSize = '11px';
+    cancelBtn.textContent = '✕ ' + tUi('queue.cancel_item');
+    cancelBtn.onclick = (ev) => { ev.stopPropagation(); cancelQueueJob(job.id); };
+    row.appendChild(cancelBtn);
+    frag.appendChild(row);
+  });
+  list.appendChild(frag);
+  updateBusyIndicators();
+}
+
+async function cancelQueueJob(jobId) {
+  const idx = genQueue.findIndex(j => j.id === jobId);
+  if (idx < 0) return;
+  const job = genQueue[idx];
+  job.cancelled = true;
+  if (job.status === 'running') {
+    await fetch('/api/generation/stop', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ request_id: job.requestId })
+    }).catch(() => {});
+    showToast(tUi('request.stopped'));
+  } else {
+    genQueue.splice(idx, 1);
+    job.asstMsg.content = tUi('queue.cancelled_msg');
+    job.asstMsg.engine = 'error';
+    if ((job.isSecret && isSecretMode) || (!job.isSecret && !isSecretMode && job.chatId === currentChatId)) {
+      renderMessages();
+    }
+    renderQueueBar();
+    refreshChats();
+  }
+}
+
+async function runQueuedJob(job) {
+  job.status = 'running';
+  job.asstMsg.content = tUi('request.pending');
+  if ((job.isSecret && isSecretMode) || (!job.isSecret && !isSecretMode && job.chatId === currentChatId)) {
+    renderMessages();
+  }
+  renderQueueBar();
+  refreshChats();
+
+  try {
+    const r = await fetch(job.url, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(job.payload)
+    });
+    const data = await r.json();
+    if (!job.isSecret && data.chat_id) job.chatId = data.chat_id;
+
+    const targetMsg = job.asstMsg;
+    if (!r.ok || data.error) {
+      targetMsg.content = tUi('request.failed', { error: data.error || r.status });
+      targetMsg.engine = 'error';
+      if (data.missing_runtime) targetMsg.missing_runtime = data.missing_runtime;
+    } else {
+      if (data.missing_runtime) targetMsg.missing_runtime = data.missing_runtime;
+      const mUrl = data.media_url || data.url || '';
+      targetMsg.content = data.reply || data.content || (mUrl ? '' : tUi('request.empty'));
+      targetMsg.thinking = data.thinking || '';
+      targetMsg.selected_model = data.selected_model || data.engine || '';
+      targetMsg.selected_tier = data.selected_tier || data.tier || '';
+      targetMsg.routing_reason = data.routing_reason || data.route || '';
+      targetMsg.download_url = data.download_url || '';
+      if (mUrl) {
+        targetMsg.media_url = mUrl;
+        targetMsg.kind = data.kind || data.media_type || (job.task === 'image' ? 'image' : job.task === 'video' ? 'video' : job.task === 'music' ? 'audio' : 'file');
+      }
+    }
+  } catch (e) {
+    job.asstMsg.content = tUi('request.failed', { error: e.message || e });
+    job.asstMsg.engine = 'error';
+  } finally {
+    const idx = genQueue.findIndex(j => j.id === job.id);
+    if (idx >= 0) genQueue.splice(idx, 1);
+    if ((job.isSecret && isSecretMode) || (!job.isSecret && !isSecretMode && job.chatId === currentChatId)) {
+      renderMessages();
+    }
+    renderQueueBar();
+    refreshChats();
+    processQueue();
+  }
+}
+
+function processQueue() {
+  if (queuePaused) { renderQueueBar(); return; }
+  const maxConc = getMaxConcurrent();
+  while (genQueue.filter(j => j.status === 'running').length < maxConc) {
+    const next = genQueue.find(j => j.status === 'queued' && !j.cancelled);
+    if (!next) break;
+    runQueuedJob(next);
+  }
+  renderQueueBar();
 }
 
 function handleFileSelect(file) {
   if (!file) return;
   const isImg = file.type && file.type.startsWith('image/');
   const lower = file.name.toLowerCase();
-  const isText = !isImg && /\.(txt|md|py|cpp|hpp|c|h|js|ts|tsx|jsx|json|yaml|yml|toml|ini|cfg|csv|tsv|html|css|sh|bat|sql|xml|log|java|rs|go|rb|php)$/i.test(lower);
+)LAIS_HTML",
+            R"LAIS_HTML(  const isText = !isImg && /\.(txt|md|py|cpp|hpp|c|h|js|ts|tsx|jsx|json|yaml|yml|toml|ini|cfg|csv|tsv|html|css|sh|bat|sql|xml|log|java|rs|go|rb|php)$/i.test(lower);
   const reader = new FileReader();
   if (isImg) {
     reader.onload = () => {
@@ -1464,7 +1856,6 @@ window.clearAttachment = function() {
 };
 
 async function sendPrompt() {
-  if (isBusy) return;
   const input = document.getElementById('promptInput');
   let prompt = input.value.trim();
   if (!prompt && !attachedFile) return;
@@ -1485,98 +1876,89 @@ async function sendPrompt() {
   input.style.height = 'auto';
   clearAttachment();
 
-  const mediaKind = task === 'image' ? 'image' : (task === 'video' ? 'video' : (task === 'music' ? 'audio' : ''));
-  currentMessages.push({ role: 'user', content: prompt, attachment_name: att ? att.name : '', kind: mediaKind });
-  currentMessages.push({ role: 'assistant', content: tUi('request.pending'), engine: '', thinking: '', kind: mediaKind });
-  renderMessages();
-  setBusy(true);
+  const targetSecret = isSecretMode;
+  const targetSecretSid = targetSecret ? secretSessionId : '';
+  let targetChatId = targetSecret ? '' : currentChatId;
 
-  try {
-    if (!isSecretMode && !currentChatId) {
-      try {
-        const cr = await fetch('/api/chats/create', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ title: prompt })
-        });
-        if (cr.ok) {
-          const cd = await cr.json();
-          if (cd.ok && cd.id) {
-            currentChatId = cd.id;
-            refreshChats();
-          }
+  if (!targetSecret && !targetChatId) {
+    try {
+      const cr = await fetch('/api/chats/create', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ title: prompt })
+      });
+      if (cr.ok) {
+        const cd = await cr.json();
+        if (cd.ok && cd.id) {
+          targetChatId = cd.id;
+          currentChatId = cd.id;
+          refreshChats();
         }
-      } catch {}
-    }
-    const secretHistory = isSecretMode
-      ? currentMessages.slice(0, -2).slice(-12).map(m => ({ role: m.role, content: m.content || '' })).filter(m => m.content)
-      : undefined;
-    let url = '/api/chat';
-    currentRequestId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    let payload = {
-      request_id: currentRequestId,
-      prompt, task_mode: task, tier, uncensored, reasoning,
-      python_exec: pythonExec,
-      web_search: webSearch,
-      chat_id: isSecretMode ? '' : currentChatId,
-      secret_mode: isSecretMode,
-      secret_session_id: isSecretMode ? secretSessionId : ''
-    };
-    if (isSecretMode && secretHistory && secretHistory.length) payload.history = secretHistory;
-    if (att) {
-      payload.attached_name = att.name;
-      if (att.isImage) payload.image_base64 = att.data;
-)LAIS_HTML",
-            R"LAIS_HTML(      else if (att.isBinary) payload.file_base64 = att.data;
-      else payload.file_text = att.data;
-    }
-    if (task === 'image') {
-      url = '/api/generate-image';
-      payload = { request_id: currentRequestId, prompt, tier, uncensored, chat_id: isSecretMode ? '' : currentChatId, secret_mode: isSecretMode, secret_session_id: isSecretMode ? secretSessionId : '' };
-    } else if (task === 'video') {
-      url = '/api/generate-video';
-      payload = { request_id: currentRequestId, prompt, tier, uncensored, duration_sec: durationSec, chat_id: isSecretMode ? '' : currentChatId, secret_mode: isSecretMode, secret_session_id: isSecretMode ? secretSessionId : '' };
-      if (att && att.isImage) payload.image_base64 = att.data;
-    } else if (task === 'music') {
-      url = '/api/generate-music';
-      payload = { request_id: currentRequestId, prompt, tier, uncensored, chat_id: isSecretMode ? '' : currentChatId, secret_mode: isSecretMode, secret_session_id: isSecretMode ? secretSessionId : '' };
-    }
-
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(payload)
-    });
-    const data = await r.json();
-    if (!isSecretMode && data.chat_id) currentChatId = data.chat_id;
-
-    const last = currentMessages[currentMessages.length - 1];
-    if (!r.ok || data.error) {
-      last.content = tUi('request.failed', { error: data.error || r.status });
-      last.engine = 'error';
-      if (data.missing_runtime) last.missing_runtime = data.missing_runtime;
-    } else {
-      if (data.missing_runtime) last.missing_runtime = data.missing_runtime;
-      const mUrl = data.media_url || data.url || '';
-      last.content = data.reply || data.content || (mUrl ? '' : tUi('request.empty'));
-      last.thinking = data.thinking || '';
-      last.selected_model = data.selected_model || data.engine || '';
-      last.selected_tier = data.selected_tier || data.tier || '';
-      last.routing_reason = data.routing_reason || data.route || '';
-      last.download_url = data.download_url || '';
-      if (mUrl) {
-        last.media_url = mUrl;
-        last.kind = data.kind || data.media_type || (task === 'image' ? 'image' : task === 'video' ? 'video' : task === 'music' ? 'audio' : 'file');
       }
-    }
-    renderMessages();
-    refreshChats();
-  } catch (e) {
-    currentMessages[currentMessages.length - 1].content = tUi('request.failed', { error: e.message || e });
-    renderMessages();
-  } finally {
-    setBusy(false);
+    } catch {}
   }
+
+  const mediaKind = task === 'image' ? 'image' : (task === 'video' ? 'video' : (task === 'music' ? 'audio' : ''));
+  const willWait = queuePaused || (genQueue.filter(j => j.status === 'running').length >= getMaxConcurrent());
+  const userMsg = { role: 'user', content: prompt, attachment_name: att ? att.name : '', kind: mediaKind };
+  const asstMsg = { role: 'assistant', content: willWait ? tUi('queue.pending_wait') : tUi('request.pending'), engine: '', thinking: '', kind: mediaKind };
+
+  const secretHistory = targetSecret
+    ? currentMessages.slice(-12).map(m => ({ role: m.role, content: m.content || '' })).filter(m => m.content)
+    : undefined;
+
+  currentMessages.push(userMsg);
+  currentMessages.push(asstMsg);
+  renderMessages();
+
+  const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  let url = '/api/chat';
+  let payload = {
+    request_id: reqId,
+    prompt, task_mode: task, tier, uncensored, reasoning,
+    python_exec: pythonExec,
+    web_search: webSearch,
+    chat_id: targetSecret ? '' : targetChatId,
+    secret_mode: targetSecret,
+    secret_session_id: targetSecretSid
+  };
+  if (targetSecret && secretHistory && secretHistory.length) payload.history = secretHistory;
+  if (att) {
+    payload.attached_name = att.name;
+    if (att.isImage) payload.image_base64 = att.data;
+    else if (att.isBinary) payload.file_base64 = att.data;
+    else payload.file_text = att.data;
+  }
+  if (task === 'image') {
+    url = '/api/generate-image';
+    payload = { request_id: reqId, prompt, tier, uncensored, chat_id: targetSecret ? '' : targetChatId, secret_mode: targetSecret, secret_session_id: targetSecretSid };
+  } else if (task === 'video') {
+    url = '/api/generate-video';
+    payload = { request_id: reqId, prompt, tier, uncensored, duration_sec: durationSec, chat_id: targetSecret ? '' : targetChatId, secret_mode: targetSecret, secret_session_id: targetSecretSid };
+    if (att && att.isImage) payload.image_base64 = att.data;
+  } else if (task === 'music') {
+    url = '/api/generate-music';
+    payload = { request_id: reqId, prompt, tier, uncensored, chat_id: targetSecret ? '' : targetChatId, secret_mode: targetSecret, secret_session_id: targetSecretSid };
+  }
+
+  const job = {
+    id: ++queueSeq,
+    requestId: reqId,
+    chatId: targetChatId,
+    chatTitle: targetSecret ? tUi('secret.btn') : getChatTitleById(targetChatId, prompt.slice(0, 28)),
+    isSecret: targetSecret,
+    task,
+    prompt,
+    url,
+    payload,
+    status: 'queued',
+    cancelled: false,
+    userMsg,
+    asstMsg
+  };
+  genQueue.push(job);
+  if (willWait) showToast(tUi('queue.enqueued'));
+  processQueue();
 }
 
 // Telemetry polling (pauses when tab hidden)
@@ -1609,6 +1991,8 @@ async function loadSettings() {
     const s = await r.json();
     currentSettings = s;
     document.getElementById('vramOffloadToggle').checked = s.vram_chunk_offload !== false;
+    document.getElementById('experimentalParallelToggle').checked = s.experimental_parallel_exec === true;
+    renderQueueBar();
     if (typeof s.default_uncensored === 'boolean') setUncensoredMode(s.default_uncensored, false);
     document.getElementById('hfTokenInput').value = s.hf_token || '';
     const pyInput = document.getElementById('pythonPathInput');
@@ -1696,7 +2080,8 @@ async function loadFfmpegStatus() {
     const d = await r.json();
     const ok = !!d.available;
     const exe = d.executable_path || '';
-    const badge = document.getElementById('ffStatusBadge');
+)LAIS_HTML",
+            R"LAIS_HTML(    const badge = document.getElementById('ffStatusBadge');
     badge.textContent = ok ? (d.version || 'OK') : 'Not found';
     badge.className = 'badge ' + (ok ? 'ok' : 'warn');
     const tag = d.is_portable ? ' (LAIS Portable)' : (d.is_custom ? ' (Custom)' : '');
@@ -1775,8 +2160,7 @@ async function loadCatalog() {
     if (!r.ok) return;
     const d = await r.json();
     const models = d.models || [];
-)LAIS_HTML",
-            R"LAIS_HTML(    const installed = Number(d.installed_count ?? models.filter(m => m.installed).length);
+    const installed = Number(d.installed_count ?? models.filter(m => m.installed).length);
     const total = Number(d.total_count ?? models.length);
     const diskGb = Number(d.disk_used_gb || 0).toFixed(2);
     document.getElementById('modelsSummary').textContent = tUi('models.summary', { installed, total, disk: diskGb });
@@ -1839,6 +2223,7 @@ function startDlPolling() {
         box.classList.add('hidden');
         clearInterval(dlPollTimer);
         loadCatalog();
+        loadModelAssignments();
       }
     } catch {}
   };
@@ -1846,14 +2231,152 @@ function startDlPolling() {
   dlPollTimer = setInterval(poll, 1200);
 }
 
+async function loadModelAssignments() {
+  try {
+    const r = await fetch('/api/models/assignments');
+    if (!r.ok) return;
+    const d = await r.json();
+    const list = document.getElementById('assignList');
+    if (!list) return;
+    list.innerHTML = '';
+    const roles = d.roles || [];
+    const avail = d.available_models || [];
+    const hfModels = avail.filter(m => m.source === 'huggingface');
+    const catModels = avail.filter(m => m.source === 'catalog');
+    const frag = document.createDocumentFragment();
+
+    roles.forEach(role => {
+      const row = document.createElement('div');
+      row.className = 'assign-row';
+      const lbl = document.createElement('div');
+      lbl.className = 'assign-row-label';
+      lbl.innerHTML = `<strong>${escHtml(tUi('models.role_' + role.key))}</strong><span>${escHtml(tUi('models.assign_default_opt'))}: ${escHtml(role.default_label || 'Auto')}</span>`;
+      const sel = document.createElement('select');
+      sel.dataset.role = role.key;
+
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = `${tUi('models.assign_default_opt')} (${role.default_label || 'Auto'})`;
+      sel.appendChild(defOpt);
+
+      if (hfModels.length) {
+        const ogHf = document.createElement('optgroup');
+        ogHf.label = tUi('models.group_hf');
+        hfModels.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m.rel_path;
+          opt.textContent = `🤗 ${m.filename} (${m.subdir || 'models'}, ${Number(m.size_gb || 0).toFixed(2)} GB)`;
+          ogHf.appendChild(opt);
+        });
+        sel.appendChild(ogHf);
+      }
+
+      if (catModels.length) {
+        const ogCat = document.createElement('optgroup');
+        ogCat.label = tUi('models.group_catalog');
+        catModels.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m.rel_path;
+          opt.textContent = `📦 ${m.filename} (${m.subdir || 'models'}, ${Number(m.size_gb || 0).toFixed(2)} GB)`;
+          ogCat.appendChild(opt);
+        });
+        sel.appendChild(ogCat);
+      }
+
+      if (role.assigned && !Array.from(sel.options).some(o => o.value === role.assigned)) {
+        const curOpt = document.createElement('option');
+        curOpt.value = role.assigned;
+        curOpt.textContent = role.assigned;
+        sel.appendChild(curOpt);
+      }
+      sel.value = role.assigned || '';
+      row.appendChild(lbl);
+      row.appendChild(sel);
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+  } catch {}
+}
+
+function buildHfCard(repoId, subText, autoExpand) {
+  const card = document.createElement('div');
+  card.className = 'hf-card';
+  const head = document.createElement('div');
+  head.className = 'hf-card-head';
+  head.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(repoId)}</div><div class="list-item-sub">${escHtml(subText || '')}</div></div>`;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = tUi('models.hf_files_btn');
+  const drawer = document.createElement('div');
+  drawer.className = 'hf-inline-files hidden';
+  drawer.dataset.loaded = '0';
+
+  const toggleDrawer = async () => {
+    const isHidden = drawer.classList.contains('hidden');
+    if (!isHidden) {
+      drawer.classList.add('hidden');
+      btn.textContent = tUi('models.hf_files_btn');
+      return;
+    }
+    drawer.classList.remove('hidden');
+    btn.textContent = tUi('models.hf_files_hide');
+    if (drawer.dataset.loaded === '1') return;
+    drawer.innerHTML = '<div class="field-hint">...</div>';
+    try {
+      const r = await fetch('/api/hf/files?repo=' + encodeURIComponent(repoId));
+      const d = await r.json();
+      const files = d.files || [];
+      drawer.innerHTML = '';
+      if (!files.length) {
+        drawer.innerHTML = `<div class="field-hint">${escHtml(d.error || tUi('models.hf_empty'))}</div>`;
+        return;
+      }
+      drawer.dataset.loaded = '1';
+      const frag = document.createDocumentFragment();
+      files.forEach(f => {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(f.path)}</div><div class="list-item-sub">${Number(f.size_gb || 0).toFixed(2)} GB</div></div>`;
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'primary';
+        dlBtn.textContent = tUi('models.download');
+        dlBtn.onclick = async () => {
+          const subdir = document.getElementById('hfSubdirSelect').value || 'hf';
+          const dr = await fetch('/api/hf/download', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ repo: repoId, file: f.path, subdir, url: f.url || '', approx_gb: Number(f.size_gb || 0) })
+          });
+          const dd = await dr.json();
+          showToast(dd.ok ? tUi('models.hf_downloading') : (dd.error || 'Error'));
+)LAIS_HTML",
+            R"LAIS_HTML(          if (dd.ok) startDlPolling();
+        };
+        row.appendChild(dlBtn);
+        frag.appendChild(row);
+      });
+      drawer.appendChild(frag);
+    } catch (e) {
+      drawer.innerHTML = `<div class="field-hint">${escHtml(e.message)}</div>`;
+    }
+  };
+
+  btn.onclick = toggleDrawer;
+  head.appendChild(btn);
+  card.appendChild(head);
+  card.appendChild(drawer);
+  if (autoExpand) toggleDrawer();
+  return card;
+}
+
 async function searchHf() {
   const q = document.getElementById('hfSearchInput').value.trim();
   const list = document.getElementById('hfResultsList');
   list.innerHTML = '<div class="field-hint">...</div>';
-  document.getElementById('hfFilesBox').classList.add('hidden');
   if (q.includes('/') && !q.includes(' ')) {
-    openHfRepoFiles(q);
     list.innerHTML = '';
+    list.appendChild(buildHfCard(q, 'Direct Hugging Face Repo', true));
     return;
   }
   try {
@@ -1867,57 +2390,8 @@ async function searchHf() {
     }
     const frag = document.createDocumentFragment();
     items.forEach(item => {
-      const row = document.createElement('div');
-      row.className = 'list-item';
-      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(item.id)}</div><div class="list-item-sub">${escHtml(item.pipeline_tag || '')} · ⬇ ${item.downloads || 0} · ♥ ${item.likes || 0}</div></div>`;
-      const btn = document.createElement('button');
-      btn.textContent = tUi('models.hf_files_btn');
-      btn.onclick = () => openHfRepoFiles(item.id);
-      row.appendChild(btn);
-      frag.appendChild(row);
-    });
-    list.appendChild(frag);
-  } catch (e) {
-    list.innerHTML = `<div class="field-hint">${escHtml(e.message)}</div>`;
-  }
-}
-
-async function openHfRepoFiles(repo) {
-  const box = document.getElementById('hfFilesBox');
-  const list = document.getElementById('hfFilesList');
-  document.getElementById('hfSelectedRepo').textContent = repo;
-  box.classList.remove('hidden');
-  list.innerHTML = '<div class="field-hint">...</div>';
-  try {
-    const r = await fetch('/api/hf/files?repo=' + encodeURIComponent(repo));
-    const d = await r.json();
-    const files = d.files || [];
-    list.innerHTML = '';
-    if (!files.length) {
-      list.innerHTML = `<div class="field-hint">${escHtml(d.error || tUi('models.hf_empty'))}</div>`;
-      return;
-    }
-    const frag = document.createDocumentFragment();
-    files.forEach(f => {
-      const row = document.createElement('div');
-      row.className = 'list-item';
-      row.innerHTML = `<div class="list-item-info"><div class="list-item-title">${escHtml(f.path)}</div><div class="list-item-sub">${Number(f.size_gb || 0).toFixed(2)} GB</div></div>`;
-      const btn = document.createElement('button');
-      btn.className = 'primary';
-      btn.textContent = tUi('models.download');
-      btn.onclick = async () => {
-        const subdir = document.getElementById('hfSubdirSelect').value || 'hf';
-        const dr = await fetch('/api/hf/download', {
-          method: 'POST',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ repo, file: f.path, subdir, url: f.url || '', approx_gb: Number(f.size_gb || 0) })
-        });
-        const dd = await dr.json();
-        showToast(dd.ok ? tUi('models.hf_downloading') : (dd.error || 'Error'));
-        if (dd.ok) startDlPolling();
-      };
-      row.appendChild(btn);
-      frag.appendChild(row);
+      const sub = `${item.pipeline_tag || ''} · ⬇ ${item.downloads || 0} · ♥ ${item.likes || 0}`;
+      frag.appendChild(buildHfCard(item.id, sub, false));
     });
     list.appendChild(frag);
   } catch (e) {
@@ -1944,12 +2418,30 @@ document.getElementById('taskSelect').onchange = function() {
 document.getElementById('chooseFileBtn').onclick = () => document.getElementById('fileInput').click();
 document.getElementById('fileInput').onchange = ev => handleFileSelect(ev.target.files[0]);
 document.getElementById('newChatBtn').onclick = async () => {
-  if (isBusy) return;
+  closeChatContextMenu();
   if (isSecretMode) {
     await requestExitSecretMode();
     return;
   }
-  currentChatId = ''; currentMessages = []; renderMessages(); refreshChats();
+  currentChatId = ''; currentMessages = []; renderMessages(); updateBusyIndicators(); refreshChats();
+};
+document.getElementById('queueHead').onclick = (ev) => {
+  if (ev.target.closest('button')) return;
+  queueCollapsed = !queueCollapsed;
+  renderQueueBar();
+};
+document.getElementById('queuePauseBtn').onclick = (ev) => {
+  ev.stopPropagation();
+  queuePaused = !queuePaused;
+  if (!queuePaused) processQueue();
+  else renderQueueBar();
+};
+document.getElementById('queueClearBtn').onclick = async (ev) => {
+  ev.stopPropagation();
+  const snapshot = genQueue.slice();
+  for (const j of snapshot) {
+    await cancelQueueJob(j.id);
+  }
 };
 document.getElementById('releaseMemBtn').onclick = async () => {
   await fetch('/api/purge-memory', { method: 'POST' });
@@ -2014,8 +2506,7 @@ async function loadMemoryStatus() {
     listEl.innerHTML = '';
     const items = d.memories || [];
     if (!items.length) {
-)LAIS_HTML",
-            R"LAIS_HTML(      listEl.innerHTML = `<div class="field-hint">${escHtml(tUi('settings.memory_empty'))}</div>`;
+      listEl.innerHTML = `<div class="field-hint">${escHtml(tUi('settings.memory_empty'))}</div>`;
       return;
     }
     const frag = document.createDocumentFragment();
@@ -2082,11 +2573,15 @@ document.getElementById('memoryClearDatasetBtn').onclick = async () => {
   loadMemoryStatus();
 };
 
-document.getElementById('saveGeneralBtn').onclick = () => saveSettingsPayload({
-  vram_chunk_offload: document.getElementById('vramOffloadToggle').checked,
-  default_uncensored: isUncensored,
-  hf_token: document.getElementById('hfTokenInput').value.trim()
-});
+document.getElementById('saveGeneralBtn').onclick = async () => {
+  await saveSettingsPayload({
+    vram_chunk_offload: document.getElementById('vramOffloadToggle').checked,
+    experimental_parallel_exec: document.getElementById('experimentalParallelToggle').checked,
+    default_uncensored: isUncensored,
+    hf_token: document.getElementById('hfTokenInput').value.trim()
+  });
+  processQueue();
+};
 document.getElementById('savePathsBtn').onclick = () => saveSettingsPayload({
   custom_models_dir: document.getElementById('pathModelsInput').value.trim(),
   custom_chats_dir: document.getElementById('pathChatsInput').value.trim(),
@@ -2102,7 +2597,8 @@ document.getElementById('savePythonPathBtn').onclick = async () => {
 };
 document.getElementById('saveFfmpegPathBtn').onclick = async () => {
   await saveSettingsPayload({ ffmpeg_executable: document.getElementById('ffmpegPathInput').value.trim() });
-  loadFfmpegStatus();
+)LAIS_HTML",
+            R"LAIS_HTML(  loadFfmpegStatus();
 };
 document.getElementById('ffInstallPortableBtn').onclick = async () => {
   const btn = document.getElementById('ffInstallPortableBtn');
@@ -2177,9 +2673,30 @@ document.getElementById('refreshCacheBtn').onclick = loadCacheStatus;
 document.getElementById('modelsOpenBtn').onclick = () => {
   document.getElementById('modelsModal').classList.add('open');
   loadCatalog();
+  loadModelAssignments();
 };
 document.getElementById('modelsCloseBtn').onclick = () => document.getElementById('modelsModal').classList.remove('open');
-document.getElementById('modelsRefreshBtn').onclick = loadCatalog;
+document.getElementById('modelsRefreshBtn').onclick = () => { loadCatalog(); loadModelAssignments(); };
+document.getElementById('saveAssignBtn').onclick = async () => {
+  const assignments = {};
+  document.querySelectorAll('#assignList select[data-role]').forEach(sel => {
+    assignments[sel.dataset.role] = sel.value || '';
+  });
+  const r = await fetch('/api/models/assignments', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ assignments })
+  });
+  if (r.ok) { showToast(tUi('models.assign_saved')); loadModelAssignments(); }
+};
+document.getElementById('resetAssignBtn').onclick = async () => {
+  const r = await fetch('/api/models/assignments', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ reset: true })
+  });
+  if (r.ok) { showToast(tUi('models.assign_reset_ok')); loadModelAssignments(); }
+};
 document.getElementById('modelsOpenFolderBtn').onclick = () => fetch('/api/models/open-folder', { method: 'POST' });
 document.getElementById('dlCancelBtn').onclick = () => fetch('/api/models/cancel', { method: 'POST' });
 document.getElementById('modelsInstallAllBtn').onclick = async () => {
@@ -2191,10 +2708,10 @@ document.getElementById('modelsTabs').onclick = ev => {
   if (!btn) return;
   document.querySelectorAll('#modelsTabs .tab-btn').forEach(b => b.classList.toggle('active', b === btn));
   document.querySelectorAll('#modelsModal .tab-pane').forEach(p => p.classList.toggle('active', p.id === 'mtab-' + btn.dataset.tab));
+  if (btn.dataset.tab === 'assign') loadModelAssignments();
 };
 document.getElementById('hfSearchBtn').onclick = searchHf;
 document.getElementById('hfSearchInput').addEventListener('keydown', ev => { if (ev.key === 'Enter') searchHf(); });
-document.getElementById('hfFilesCloseBtn').onclick = () => document.getElementById('hfFilesBox').classList.add('hidden');
 
 // Init
 setTheme(localStorage.getItem('lais_theme') || 'dark');

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# LAIS (Local AI Studio) v3.9.2 - Parallel Modular C++20 Builder & Packager
+# LAIS (Local AI Studio) v3.9.3 - Parallel Modular C++20 Builder & Packager
 # ==============================================================================
 
 set -euo pipefail
@@ -127,7 +127,7 @@ CUDA_KEYRING_URL="$(read_source_key cuda_keyring_deb_url)"
 CUDA_APT_PKG="$(read_source_key cuda_apt_package)"
 
 echo -e "\033[1;36m==============================================================================\033[0m"
-echo -e "\033[1;36m LAIS (Local AI Studio) v3.9.2 - Modular C++20 Builder & Backup Packager\033[0m"
+echo -e "\033[1;36m LAIS (Local AI Studio) v3.9.3 - Modular C++20 Builder & Backup Packager\033[0m"
 echo -e "\033[1;36m==============================================================================\033[0m"
 
 if [ "${LAIS_ONLY}" -eq 0 ] || ! command -v g++ >/dev/null 2>&1; then
