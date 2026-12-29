@@ -1,6 +1,6 @@
 #pragma once
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.3 - Embedded Local Web UI
+// LAIS (Local AI Studio) v3.9.4 - Embedded Local Web UI
 // Chunked into <12KB string_view literals for MSVC C2026 compliance.
 // SPDX-License-Identifier: MIT
 // ==============================================================================
@@ -527,6 +527,24 @@ details.prompt-box summary {
 .assign-row-label span { font-size: 11px; color: var(--text-faint); }
 .assign-row select { flex: 1.4; min-width: 220px; max-width: 380px; }
 
+
+.profile-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+  border-radius: 9px; background: var(--panel); border: 1px solid var(--border);
+}
+.profile-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+)LAIS_HTML",
+            R"LAIS_HTML(.profile-keys { font-size: 11px; color: var(--text-faint); line-height: 1.45; word-break: break-all; }
+.profile-pick-list {
+  display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto;
+  padding: 6px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border);
+}
+.profile-pick-row {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px;
+  font-size: 12.5px; cursor: pointer;
+}
+.profile-pick-row:hover { background: var(--panel-2); }
+
 </style>
 </head>
 <body>
@@ -535,13 +553,12 @@ details.prompt-box summary {
     <div class="brand">
       <span class="brand-dot" id="statusDot"></span>
       <span>LAIS</span>
-      <span class="brand-ver">v3.9.3</span>
+      <span class="brand-ver">v3.9.4</span>
       <span class="status-pill" id="statusText" data-i18n="status.idle">대기 중</span>
     </div>
     <div class="meters">
       <div class="meter">
-)LAIS_HTML",
-            R"LAIS_HTML(        <span data-i18n="status.vram">GPU</span>
+        <span data-i18n="status.vram">GPU</span>
         <div class="meter-bar"><div class="meter-fill" id="vramBar"></div></div>
         <span id="vramLabel">-</span>
       </div>
@@ -741,7 +758,8 @@ details.prompt-box summary {
           <input type="text" id="pathChatsInput" class="path-input">
         </div>
         <div class="field-row">
-          <label data-i18n="settings.path_outputs">생성 결과물 폴더</label>
+)LAIS_HTML",
+            R"LAIS_HTML(          <label data-i18n="settings.path_outputs">생성 결과물 폴더</label>
           <input type="text" id="pathOutputsInput" class="path-input">
         </div>
         <div class="field-row">
@@ -758,8 +776,7 @@ details.prompt-box summary {
         </div>
         <div class="field-row">
           <label data-i18n="settings.path_memory">메모리·파인튜닝 폴더</label>
-)LAIS_HTML",
-            R"LAIS_HTML(          <input type="text" id="pathMemoryInput" class="path-input">
+          <input type="text" id="pathMemoryInput" class="path-input">
         </div>
         <div class="inline-row">
           <button class="primary" id="savePathsBtn" data-i18n="settings.save_paths">경로 설정 저장</button>
@@ -898,7 +915,8 @@ details.prompt-box summary {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <span class="field-hint" id="modelsSummary">-</span>
           <div class="inline-row">
-            <button id="modelsInstallAllBtn" data-i18n="models.install_all">⬇ 전체 설치</button>
+            <button type="button" id="modelsProfilesBtn" data-i18n="models.profiles_btn">📋 프로필</button>
+            <button type="button" id="modelsInstallAllBtn" data-i18n="models.install_all">⬇ 전체 설치</button>
           </div>
         </div>
         <div id="catalogList" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -928,6 +946,69 @@ details.prompt-box summary {
           <button class="primary" id="hfSearchBtn" data-i18n="models.hf_search_btn">검색</button>
         </div>
         <div id="hfResultsList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Download Profiles Modal -->
+<div class="modal-backdrop" id="profilesModal" role="dialog" aria-modal="true">
+  <div class="modal wide">
+    <div class="modal-head">
+      <h3 data-i18n="profiles.title">📋 다운로드 프로필</h3>
+      <button class="ghost" id="profilesCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-tabs" id="profilesTabs">
+      <button class="tab-btn active" data-tab="list" data-i18n="profiles.tab_list">프로필 목록</button>
+      <button class="tab-btn" data-tab="create" data-i18n="profiles.tab_create">➕ 새 프로필 만들기</button>
+)LAIS_HTML",
+            R"LAIS_HTML(      <button class="tab-btn" data-tab="import" data-i18n="profiles.tab_import">📥 공유 프로필 가져오기</button>
+    </div>
+    <div class="modal-body">
+      <div class="tab-pane active" id="ptab-list">
+        <div class="field-hint" data-i18n="profiles.desc">스탠다드·에코·무검열 등 목적에 맞는 필수 모델 묶음을 한 번에 다운로드하거나, 나만의 프로필을 만들어 JSON으로 공유할 수 있습니다.</div>
+        <div id="profilesList" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+
+      <div class="tab-pane" id="ptab-create">
+        <div class="field-row">
+          <label data-i18n="profiles.name_label">프로필 이름</label>
+          <input type="text" id="profNameInput" maxlength="80" data-i18n-placeholder="profiles.name_placeholder">
+        </div>
+        <div class="field-row">
+          <label data-i18n="profiles.desc_label">설명 (선택)</label>
+          <input type="text" id="profDescInput" maxlength="160" data-i18n-placeholder="profiles.desc_placeholder">
+        </div>
+        <div class="field-row">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+            <label data-i18n="profiles.models_label">포함할 모델 선택</label>
+            <span class="field-hint" id="profPickSummary">0 · 0.0 GB</span>
+          </div>
+          <div class="inline-row" style="flex-wrap:wrap;gap:5px">
+            <button type="button" class="ghost" data-pfilter="all" data-i18n="profiles.filter_all">전체</button>
+            <button type="button" class="ghost" data-pfilter="std" data-i18n="profiles.filter_std">스탠다드</button>
+            <button type="button" class="ghost" data-pfilter="unc" data-i18n="profiles.filter_unc">무검열</button>
+            <button type="button" class="ghost" data-pfilter="eco" data-i18n="profiles.filter_eco">에코</button>
+            <button type="button" class="ghost" data-pfilter="high" data-i18n="profiles.filter_high">고품질</button>
+            <button type="button" class="ghost" data-pfilter="clear" data-i18n="profiles.filter_clear">해제</button>
+          </div>
+          <div class="profile-pick-list" id="profPickList"></div>
+        </div>
+        <div class="inline-row" style="justify-content:flex-end">
+          <button type="button" class="primary" id="profSaveBtn" data-i18n="profiles.save">💾 프로필 저장</button>
+        </div>
+      </div>
+
+      <div class="tab-pane" id="ptab-import">
+        <div class="field-hint" data-i18n="profiles.import_desc">다른 사용자가 공유한 프로필 JSON을 붙여넣거나 .json 파일을 선택해 가져올 수 있습니다.</div>
+        <div class="inline-row">
+          <input type="file" id="profImportFile" accept=".json,application/json" class="hidden">
+          <button type="button" id="profImportFileBtn" data-i18n="profiles.import_file">📂 JSON 파일 불러오기</button>
+        </div>
+        <textarea id="profImportText" rows="7" style="width:100%;font-family:monospace;font-size:12px" data-i18n-placeholder="profiles.import_placeholder"></textarea>
+        <div class="inline-row" style="justify-content:flex-end">
+          <button type="button" class="primary" id="profImportBtn" data-i18n="profiles.import_btn">📥 프로필 가져오기</button>
+        </div>
       </div>
     </div>
   </div>
@@ -973,8 +1054,7 @@ details.prompt-box summary {
 <div class="toast" id="toast"></div>
 
 <script>
-)LAIS_HTML",
-            R"LAIS_HTML(// Native IPC bridge (Windows WebView2 & Linux WebKitGTK) — zero HTTP server.
+// Native IPC bridge (Windows WebView2 & Linux WebKitGTK) — zero HTTP server.
 (function() {
   const hasWin = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
   const hasGtk = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lais);
@@ -1113,7 +1193,8 @@ function updateSecretModeUI() {
     btn.setAttribute('aria-pressed', isSecretMode ? 'true' : 'false');
     btn.title = tUi('secret.tooltip');
   }
-  if (banner) banner.classList.toggle('hidden', !isSecretMode);
+)LAIS_HTML",
+            R"LAIS_HTML(  if (banner) banner.classList.toggle('hidden', !isSecretMode);
 }
 
 function enterSecretMode() {
@@ -1257,8 +1338,7 @@ function renderMessages() {
     if (m.role === 'assistant') {
       // Faint engine / routing details
       const metaBits = [];
-)LAIS_HTML",
-            R"LAIS_HTML(      const eng = m.selected_model || m.engine || '';
+      const eng = m.selected_model || m.engine || '';
       const tierTxt = m.selected_tier || m.tier || '';
       const routeTxt = m.routing_reason || m.route || '';
       if (eng) metaBits.push(eng);
@@ -1381,7 +1461,8 @@ function renderMessages() {
 
     if (currentChatId) {
       const branchBtn = document.createElement('button');
-      branchBtn.textContent = tUi('branch.here');
+)LAIS_HTML",
+            R"LAIS_HTML(      branchBtn.textContent = tUi('branch.here');
       branchBtn.onclick = () => branchChat(idx, false);
       actions.appendChild(branchBtn);
       if (m.role === 'user') {
@@ -1522,8 +1603,7 @@ function openChatContextMenu(anchorBtn, c) {
       body: JSON.stringify({ chat_id: c.id, title: newTitle })
     });
     if (r.ok) {
-)LAIS_HTML",
-            R"LAIS_HTML(      genQueue.forEach(j => { if (j.chatId === c.id) j.chatTitle = newTitle; });
+      genQueue.forEach(j => { if (j.chatId === c.id) j.chatTitle = newTitle; });
       renderQueueBar();
       showToast(tUi('chats.renamed'));
       refreshChats();
@@ -1693,7 +1773,8 @@ function renderQueueBar() {
   const runningCnt = genQueue.filter(j => j.status === 'running').length;
   const queuedCnt = genQueue.filter(j => j.status === 'queued').length;
   badge.textContent = `${tUi('queue.running')} ${runningCnt} · ${tUi('queue.queued')} ${queuedCnt}`;
-  parBadge.classList.toggle('hidden', !(currentSettings && currentSettings.experimental_parallel_exec));
+)LAIS_HTML",
+            R"LAIS_HTML(  parBadge.classList.toggle('hidden', !(currentSettings && currentSettings.experimental_parallel_exec));
   pauseBtn.textContent = queuePaused ? tUi('queue.resume') : tUi('queue.pause');
   chev.textContent = queueCollapsed ? '▸' : '▾';
   list.classList.toggle('hidden', queueCollapsed);
@@ -1817,8 +1898,7 @@ function handleFileSelect(file) {
   if (!file) return;
   const isImg = file.type && file.type.startsWith('image/');
   const lower = file.name.toLowerCase();
-)LAIS_HTML",
-            R"LAIS_HTML(  const isText = !isImg && /\.(txt|md|py|cpp|hpp|c|h|js|ts|tsx|jsx|json|yaml|yml|toml|ini|cfg|csv|tsv|html|css|sh|bat|sql|xml|log|java|rs|go|rb|php)$/i.test(lower);
+  const isText = !isImg && /\.(txt|md|py|cpp|hpp|c|h|js|ts|tsx|jsx|json|yaml|yml|toml|ini|cfg|csv|tsv|html|css|sh|bat|sql|xml|log|java|rs|go|rb|php)$/i.test(lower);
   const reader = new FileReader();
   if (isImg) {
     reader.onload = () => {
@@ -1975,7 +2055,8 @@ async function pollStatus() {
     const vb = document.getElementById('vramBar');
     vb.style.width = vp + '%';
     vb.className = 'meter-fill' + (vp > 90 ? ' crit' : vp > 75 ? ' warn' : '');
-    document.getElementById('vramLabel').textContent = vramTot > 0 ? `${(vramUsed/1024).toFixed(1)}/${(vramTot/1024).toFixed(0)}G` : 'CPU';
+)LAIS_HTML",
+            R"LAIS_HTML(    document.getElementById('vramLabel').textContent = vramTot > 0 ? `${(vramUsed/1024).toFixed(1)}/${(vramTot/1024).toFixed(0)}G` : 'CPU';
     const db = document.getElementById('dramBar');
     db.style.width = dp + '%';
     db.className = 'meter-fill' + (dp > 90 ? ' crit' : dp > 75 ? ' warn' : '');
@@ -2080,8 +2161,7 @@ async function loadFfmpegStatus() {
     const d = await r.json();
     const ok = !!d.available;
     const exe = d.executable_path || '';
-)LAIS_HTML",
-            R"LAIS_HTML(    const badge = document.getElementById('ffStatusBadge');
+    const badge = document.getElementById('ffStatusBadge');
     badge.textContent = ok ? (d.version || 'OK') : 'Not found';
     badge.className = 'badge ' + (ok ? 'ok' : 'warn');
     const tag = d.is_portable ? ' (LAIS Portable)' : (d.is_custom ? ' (Custom)' : '');
@@ -2160,6 +2240,7 @@ async function loadCatalog() {
     if (!r.ok) return;
     const d = await r.json();
     const models = d.models || [];
+    cachedCatalogModels = models;
     const installed = Number(d.installed_count ?? models.filter(m => m.installed).length);
     const total = Number(d.total_count ?? models.length);
     const diskGb = Number(d.disk_used_gb || 0).toFixed(2);
@@ -2232,7 +2313,8 @@ function startDlPolling() {
 }
 
 async function loadModelAssignments() {
-  try {
+)LAIS_HTML",
+            R"LAIS_HTML(  try {
     const r = await fetch('/api/models/assignments');
     if (!r.ok) return;
     const d = await r.json();
@@ -2350,8 +2432,7 @@ function buildHfCard(repoId, subText, autoExpand) {
           });
           const dd = await dr.json();
           showToast(dd.ok ? tUi('models.hf_downloading') : (dd.error || 'Error'));
-)LAIS_HTML",
-            R"LAIS_HTML(          if (dd.ok) startDlPolling();
+          if (dd.ok) startDlPolling();
         };
         row.appendChild(dlBtn);
         frag.appendChild(row);
@@ -2501,7 +2582,8 @@ async function loadMemoryStatus() {
     const dirEl = document.getElementById('memoryDirText');
     const listEl = document.getElementById('memoryList');
     if (stEl) stEl.textContent = tUi('settings.memory_stats', { count: d.memory_count || 0, web: d.web_knowledge_count || 0, turns: d.dataset_turns || 0, kb: Number(d.total_kb || 0).toFixed(1) }) + (d.last_web_sync_at ? (' · 🌐 ' + d.last_web_sync_at.slice(0, 16).replace('T', ' ')) : '');
-    if (dirEl) dirEl.textContent = d.memory_dir || '';
+)LAIS_HTML",
+            R"LAIS_HTML(    if (dirEl) dirEl.textContent = d.memory_dir || '';
     if (!listEl) return;
     listEl.innerHTML = '';
     const items = d.memories || [];
@@ -2597,8 +2679,7 @@ document.getElementById('savePythonPathBtn').onclick = async () => {
 };
 document.getElementById('saveFfmpegPathBtn').onclick = async () => {
   await saveSettingsPayload({ ffmpeg_executable: document.getElementById('ffmpegPathInput').value.trim() });
-)LAIS_HTML",
-            R"LAIS_HTML(  loadFfmpegStatus();
+  loadFfmpegStatus();
 };
 document.getElementById('ffInstallPortableBtn').onclick = async () => {
   const btn = document.getElementById('ffInstallPortableBtn');
@@ -2712,6 +2793,218 @@ document.getElementById('modelsTabs').onclick = ev => {
 };
 document.getElementById('hfSearchBtn').onclick = searchHf;
 document.getElementById('hfSearchInput').addEventListener('keydown', ev => { if (ev.key === 'Enter') searchHf(); });
+
+let cachedCatalogModels = [];
+
+function updateProfPickSummary() {
+  let cnt = 0, gb = 0;
+  document.querySelectorAll('#profPickList input[type="checkbox"]:checked').forEach(cb => {
+    cnt++;
+    gb += Number(cb.dataset.gb || 0);
+  });
+  const el = document.getElementById('profPickSummary');
+  if (el) el.textContent = `${cnt} · ~${gb.toFixed(1)} GB`;
+}
+
+function renderProfPicker() {
+  const box = document.getElementById('profPickList');
+  if (!box) return;
+  box.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  cachedCatalogModels.forEach(m => {
+    const lbl = document.createElement('label');
+    lbl.className = 'profile-pick-row';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+)LAIS_HTML",
+            R"LAIS_HTML(    cb.value = m.key;
+    cb.dataset.gb = String(m.approx_gb || 0);
+    cb.dataset.safety = m.safety || 'standard';
+    cb.dataset.tiers = Array.isArray(m.tiers) ? m.tiers.join(',') : '';
+    cb.onchange = updateProfPickSummary;
+    const span = document.createElement('span');
+    span.style.flex = '1';
+    span.innerHTML = `<strong>${escHtml(m.key)}</strong> <span class="badge">${escHtml(m.category || '')}</span> <span class="badge">${escHtml(m.safety || '')}</span> <span style="color:var(--text-faint);font-size:11px">~${Number(m.approx_gb || 0).toFixed(1)} GB</span>`;
+    lbl.appendChild(cb);
+    lbl.appendChild(span);
+    frag.appendChild(lbl);
+  });
+  box.appendChild(frag);
+  updateProfPickSummary();
+}
+
+async function loadDownloadProfiles() {
+  try {
+    const r = await fetch('/api/models/profiles');
+    if (!r.ok) return;
+    const d = await r.json();
+    const list = document.getElementById('profilesList');
+    if (!list) return;
+    list.innerHTML = '';
+    const profiles = d.profiles || [];
+    const frag = document.createDocumentFragment();
+
+    profiles.forEach(pr => {
+      const card = document.createElement('div');
+      card.className = 'profile-card';
+      const displayName = pr.builtin ? (tUi('profiles.builtin_' + pr.id) !== ('profiles.builtin_' + pr.id) ? tUi('profiles.builtin_' + pr.id) : pr.name) : pr.name;
+      const badgeCls = pr.builtin ? 'badge' : 'badge ok';
+      const badgeTxt = pr.builtin ? tUi('profiles.badge_builtin') : tUi('profiles.badge_user');
+      const doneBadge = (pr.installed_count >= pr.total_count && pr.total_count > 0) ? 'ok' : '';
+
+      const head = document.createElement('div');
+      head.className = 'profile-card-head';
+      head.innerHTML = `<div class="list-item-info">
+        <div class="list-item-title">${escHtml(displayName)} <span class="${badgeCls}">${escHtml(badgeTxt)}</span> <span class="badge ${doneBadge}">${pr.installed_count}/${pr.total_count} · ~${Number(pr.approx_gb || 0).toFixed(1)} GB</span></div>
+        <div class="list-item-sub">${escHtml(pr.description || '')}</div>
+      </div>`;
+
+      const act = document.createElement('div');
+      act.className = 'inline-row';
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'primary';
+      dlBtn.textContent = tUi('profiles.download');
+      dlBtn.onclick = async () => {
+        await fetch('/api/models/install', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ keys: pr.keys || [] })
+        });
+        document.getElementById('profilesModal').classList.remove('open');
+        startDlPolling();
+      };
+      act.appendChild(dlBtn);
+
+      const shareBtn = document.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.textContent = tUi('profiles.share');
+      shareBtn.onclick = async () => {
+        const shareObj = {
+          lais_profile_version: 1,
+          name: displayName,
+          description: pr.description || '',
+          keys: pr.keys || []
+        };
+        const txt = JSON.stringify(shareObj, null, 2);
+        try { await navigator.clipboard.writeText(txt); } catch {}
+        const blob = new Blob([txt], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = (pr.id || 'lais_profile') + '.lais-profile.json';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+        showToast(tUi('profiles.shared_ok'));
+      };
+      act.appendChild(shareBtn);
+
+      if (!pr.builtin) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'danger';
+        delBtn.textContent = '🗑';
+        delBtn.onclick = async () => {
+          if (!(await showConfirmModal({ title: tUi('confirm.title'), message: tUi('profiles.confirm_delete', { name: displayName }), confirmLabel: tUi('confirm.delete'), danger: true }))) return;
+          await fetch('/api/models/profiles/delete', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ id: pr.id })
+          });
+          loadDownloadProfiles();
+        };
+        act.appendChild(delBtn);
+      }
+
+      head.appendChild(act);
+      const keysDiv = document.createElement('div');
+      keysDiv.className = 'profile-keys';
+      keysDiv.textContent = (pr.keys || []).join(', ');
+      card.appendChild(head);
+      card.appendChild(keysDiv);
+      frag.appendChild(card);
+    });
+    list.appendChild(frag);
+  } catch {}
+}
+
+function switchProfileTab(tabName) {
+  document.querySelectorAll('#profilesTabs .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('#profilesModal .tab-pane').forEach(p => p.classList.toggle('active', p.id === 'ptab-' + tabName));
+  if (tabName === 'list') loadDownloadProfiles();
+  if (tabName === 'create') renderProfPicker();
+}
+
+document.getElementById('modelsProfilesBtn').onclick = async () => {
+  if (!cachedCatalogModels.length) await loadCatalog();
+  document.getElementById('profilesModal').classList.add('open');
+  switchProfileTab('list');
+};
+document.getElementById('profilesCloseBtn').onclick = () => document.getElementById('profilesModal').classList.remove('open');
+document.getElementById('profilesTabs').onclick = ev => {
+  const btn = ev.target.closest('.tab-btn');
+  if (btn) switchProfileTab(btn.dataset.tab);
+};
+document.querySelectorAll('#ptab-create [data-pfilter]').forEach(btn => {
+  btn.onclick = () => {
+    const f = btn.dataset.pfilter;
+    document.querySelectorAll('#profPickList input[type="checkbox"]').forEach(cb => {
+      const saf = cb.dataset.safety || '';
+      const trs = (cb.dataset.tiers || '').split(',');
+      if (f === 'all') cb.checked = true;
+      else if (f === 'clear') cb.checked = false;
+      else if (f === 'std') cb.checked = (saf === 'standard' || saf === 'universal');
+      else if (f === 'unc') cb.checked = (saf === 'uncensored' || saf === 'universal');
+      else if (f === 'eco') cb.checked = trs.includes('eco');
+      else if (f === 'high') cb.checked = trs.includes('high');
+    });
+    updateProfPickSummary();
+  };
+});
+document.getElementById('profSaveBtn').onclick = async () => {
+  const name = document.getElementById('profNameInput').value.trim();
+  const description = document.getElementById('profDescInput').value.trim();
+  const keys = Array.from(document.querySelectorAll('#profPickList input[type="checkbox"]:checked')).map(cb => cb.value);
+  if (!name || !keys.length) { showToast('Name & models required'); return; }
+  const r = await fetch('/api/models/profiles', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ name, description, keys })
+  });
+  if (r.ok) {
+    document.getElementById('profNameInput').value = '';
+    document.getElementById('profDescInput').value = '';
+    showToast(tUi('profiles.saved'));
+    switchProfileTab('list');
+  }
+};
+document.getElementById('profImportFileBtn').onclick = () => document.getElementById('profImportFile').click();
+document.getElementById('profImportFile').onchange = ev => {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { document.getElementById('profImportText').value = String(rd.result || ''); };
+  rd.readAsText(f);
+};
+document.getElementById('profImportBtn').onclick = async () => {
+  const rawTxt = document.getElementById('profImportText').value.trim();
+  if (!rawTxt) return;
+  try { JSON.parse(rawTxt); } catch { showToast('Invalid JSON'); return; }
+  const r = await fetch('/api/models/profiles/import', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: rawTxt
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.ok && d.ok) {
+    document.getElementById('profImportText').value = '';
+    showToast(tUi('profiles.imported'));
+    switchProfileTab('list');
+  } else {
+    showToast(d.error || 'Import failed');
+  }
+};
 
 // Init
 setTheme(localStorage.getItem('lais_theme') || 'dark');

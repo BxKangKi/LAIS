@@ -1,6 +1,6 @@
 #pragma once
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.3 - Embedded Default Config Seeds
+// LAIS (Local AI Studio) v3.9.4 - Embedded Default Config Seeds
 // Auto-seeded into <UserHome>/LAIS/configs/ on first launch.
 // ==============================================================================
 #include <string>

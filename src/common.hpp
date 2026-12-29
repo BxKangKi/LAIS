@@ -1,5 +1,5 @@
 // ==============================================================================
-// LAIS (Local AI Studio) v3.9.3 - Common Declarations, Config & ChatStore
+// LAIS (Local AI Studio) v3.9.4 - Common Declarations, Config & ChatStore
 // SPDX-License-Identifier: MIT
 // ==============================================================================
 #pragma once
@@ -69,7 +69,7 @@ namespace lais {
 
 namespace fs = std::filesystem;
 
-inline constexpr const char* LAIS_VERSION = "3.9.3";
+inline constexpr const char* LAIS_VERSION = "3.9.4";
 
 #ifdef _WIN32
 using socket_t = SOCKET;

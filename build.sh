@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# LAIS (Local AI Studio) v3.9.3 - Parallel Modular C++20 Builder & Packager
+# LAIS (Local AI Studio) v3.9.4 - Parallel Modular C++20 Builder & Packager
 # ==============================================================================
 
 set -euo pipefail
@@ -127,7 +127,7 @@ CUDA_KEYRING_URL="$(read_source_key cuda_keyring_deb_url)"
 CUDA_APT_PKG="$(read_source_key cuda_apt_package)"
 
 echo -e "\033[1;36m==============================================================================\033[0m"
-echo -e "\033[1;36m LAIS (Local AI Studio) v3.9.3 - Modular C++20 Builder & Backup Packager\033[0m"
+echo -e "\033[1;36m LAIS (Local AI Studio) v3.9.4 - Modular C++20 Builder & Backup Packager\033[0m"
 echo -e "\033[1;36m==============================================================================\033[0m"
 
 if [ "${LAIS_ONLY}" -eq 0 ] || ! command -v g++ >/dev/null 2>&1; then
@@ -513,7 +513,15 @@ export LD_LIBRARY_PATH="$HOME/lais/bin:/usr/lib/wsl/lib:/usr/local/cuda/lib64:${
 EOF
 fi
 
-BUILD_ZIP="${BUILD_OUT_DIR}/LAIS.zip"
+LAIS_VERSION="3.9.4"
+LAIS_OS="$(uname -s | tr "[:upper:]" "[:lower:]")"
+case "$(uname -m)" in
+  x86_64|amd64) LAIS_ARCH="amd64" ;;
+  aarch64|arm64) LAIS_ARCH="arm64" ;;
+  i386|i686|x86) LAIS_ARCH="x86" ;;
+  *) LAIS_ARCH="$(uname -m)" ;;
+esac
+BUILD_ZIP="${BUILD_OUT_DIR}/LAIS-release-${LAIS_VERSION}-${LAIS_OS}-${LAIS_ARCH}.zip"
 echo -e "\033[1;34m[5/5]\033[0m Packaging clean release bundle (LAIS/LAIS, LAIS/bin, LAIS/lang) into ${BUILD_ZIP} ..."
 
 python3 - "${DIST_DIR}" "${BUILD_ZIP}" << 'PYEOF'

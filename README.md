@@ -1,154 +1,117 @@
-# LAIS — Local AI Studio
+# LAIS — Local AI Studio (v3.9.4)
 
-LAIS is a C++20 local application for multilingual chat, coding, image understanding,
-image generation, video generation and music generation. This configuration targets
-an NVIDIA CUDA GPU with **16 GiB VRAM and 32 GiB system RAM**, with GPU model offload
-to the CPU disabled.
+LAIS is a native C++20 local AI desktop application for multilingual chat, reasoning, coding & workspace automation (**Tasks**), image understanding, image generation, long-form video generation, and music/vocal synthesis. Built around an embedded native UI (WebView2 on Windows, WebKitGTK on Linux) with an in-process IPC bridge—requiring no external web server—LAIS is engineered for local NVIDIA CUDA GPUs (targeting 16 GiB VRAM / 32 GiB RAM while scaling gracefully on tighter VRAM/DRAM budgets).
 
-## GPU memory policy
+## ⚠️ Security Notice: "Unrecognized / Untrusted App" Warning
 
-- llama.cpp: CUDA0, all model layers on the GPU, automatic fitting off, Q8 KV cache,
-  one 8192-token context and small prompt batches. Vision uses the matching GPU projector.
-- stable-diffusion.cpp: parameters and compute on CUDA, automatic fitting off,
-  flash attention and tiled VAE decoding. Each model family gets its own encoders,
-  VAE, sampling settings and size limits.
-- ACE-Step: sequential CUDA language-model and synthesis processes, with chunked VAE decoding.
-- Auto/High select High only when its memory threshold is met. A detected GPU
-  allocation failure retries **Eco in the same mode**. If Eco cannot fit, generation
-  reports an error; it does not start CPU model offloading.
+> **LAIS is 100% open-source, virus-free, and safe to run.**
 
-VRAM thresholds are conservative routing estimates, not measurements on every GPU.
-Host RAM is still needed for the program, model loading, file mappings, operating-system
-caches and media. A zero-DRAM-use claim or prevention of OS/driver paging is not implied.
+When launching `LAIS.exe` for the first time on Windows, Microsoft Defender SmartScreen may display a *"Windows protected your PC"* or *"Unrecognized app / Unknown publisher"* warning.
 
-## Interface language and command editing
+- **No virus or malware**: This warning does **not** mean LAIS contains any virus, trojan, or malicious code.
+- **Code-signing certificate cost**: Because LAIS is a free, open-source project, we do not pay for expensive annual EV/OV code-signing certificate issuance and renewal. Unsigned Windows executables automatically trigger SmartScreen until signed with a paid certificate.
+- **Full transparency**: All source code is publicly available in this repository, runs strictly locally without telemetry, and can be inspected and compiled directly from source using `build.bat` (Windows) or `build.sh` (Linux).
+- **How to run safely on Windows**:
+  1. Click **More info** on the SmartScreen warning dialog.
+  2. Click **Run anyway** to launch LAIS normally.
 
-The language selector is available on both the sign-in screen and the main web page.
-It switches between **English** and **한국어** and remembers the browser's choice.
-`configs/en-us.lang` and `configs/ko-kr.lang` are UTF-8 JSON dictionaries with matching
-105-key sets. Edit the installed files to change labels; bundles are read on language
-selection. Only the interface changes: conversation content and model language
-settings are preserved, and models continue to accept multilingual input.
+---
 
-The interactive CLI supports Left/Right, Home/End, Delete/Backspace, Up/Down history,
-insertion in the middle of a command, UTF-8 text, Ctrl+A/E and Ctrl+Left/Right.
-Ctrl+W deletes a word, Ctrl+U/K delete before/after the cursor and Ctrl+C clears input.
+## Core Capabilities
 
-## Stop generation
+### Multimodal Local Engines
+- **Chat & Reasoning (`llama.cpp`)**: Multilingual conversation (100+ languages) with toggleable `<think>` reasoning, live DuckDuckGo web-search augmentation, and vision projector (`mmproj`) image analysis.
+- **Tasks & Isolated Workspaces**: Upload source files or project archives (`.zip`, `.tar`, etc.) for automatic extraction into per-chat isolated Python virtual environments (`LAIS/workspaces/<chat_id>`). The agent inspects projects, runs scripts, installs packages, and exports packaged deliverables to `./output/` with one-click chat download links. Supports auto-installed **Portable Python** and **Portable FFmpeg** or custom executable paths.
+- **Image Generation (`stable-diffusion.cpp`)**: Mode-specific diffusion pipelines (FLUX / MOSS) with CUDA flash attention, tiled VAE decoding, automatic prompt translation, and two-stage VRAM-safe upscaling when target resolutions exceed free VRAM.
+- **Long-Form Video Generation (`stable-diffusion.cpp` + FFmpeg)**: Multi-chunk Wan video generation with storyboard continuity planning, last-frame image-to-video bridging, and hierarchical FFmpeg `xfade` stitching.
+- **Music & Vocal Synthesis (`acestep.cpp`)**: Sequential CUDA LM + DiT synthesis with tiled VAE decoding and automatic MP3/WAV export.
 
-While a request is running, **Send** changes to **■ Stop generating**
-(**■ 생성 중지** in Korean). Click it to cancel that request. **Stopping…** remains
-visible until the server confirms cleanup; then Send becomes available again.
-Enter does not submit another request while one is active, and text typed for the
-next request is preserved.
+### Workflow, Safety & Privacy
+- **Safe Mode & Uncensored Mode**: One-click toggle between aligned **Safe Mode** and **Uncensored Mode** across text, vision, image, video, and music with dedicated mode-locked catalog profiles.
+- **Non-Blocking Navigation & Generation Queue**: Browse other conversations, create/rename/delete chats (via the sidebar `⋮` menu), and submit new prompts while a task is running. Requests enter a collapsible top **Generation Queue** (sequential 1-at-a-time by default) supporting individual cancellation, queue pause/resume, and an optional **Experimental Parallel Execution** toggle (up to 2 concurrent jobs) in Settings.
+- **Context-Aware Code & Long-Text Chunking**: Inputs exceeding the active `n_ctx` budget are automatically split along logical code/document boundaries (functions, classes, sections, and line numbers) with a global symbol map, rolling continuity state, and boundary overlap so full architectural context is preserved without HTTP 400 context-overflow errors.
+- **Persistent Memory & Fine-Tuning Dataset (`LAIS/memory`)**: Stores user preferences (`profile_memory.json`), web-search refreshed knowledge weights (`adapter_weights_meta.json`), and weighted LoRA fine-tuning samples (`finetune_dataset.jsonl`) separately—**never modifying original base model weights**.
+- **Secret Mode**: Ephemeral session mode that stores zero chat history, zero memory updates, and zero persistent outputs; temporary media is viewable/downloadable only during the active session and purged immediately upon exit.
 
-Stop works for chat, coding, image analysis, images, videos and music, including
-LLM startup and queued requests. It cancels the local LLM request and unloads its
-server, or terminates the request's generator/converter process tree. Cancelled
-exchanges are not appended to saved conversation history. Since responses are
-currently returned as a complete JSON result, stopping does not return a partial
-answer. A response already committed to history is kept if completion wins the race.
-If the Stop request fails, the UI reports the failure and lets you try again.
+### Model Management & Customization
+- **Model Catalog & Download Profiles**: Install individual models, download all, or open **Profiles** to download curated essential bundles (Standard/Uncensored × Eco/High, Chat & Tasks, Media) in one click. Users can create custom profiles and share/import them as `.json` files.
+- **Hugging Face Direct Browser**: Search Hugging Face repositories, expand repository file trees inline inside each result card, and download GGUF/Safetensors weights directly into `LAIS/models/`.
+- **Per-Feature Model Role Assignment**: Assign any installed catalog or Hugging Face model to each LAIS role (General Chat, Uncensored Chat, Tasks/Coding, Vision, Standard/Uncensored Image, Video, Music) while defaulting automatically to catalog recommendations.
+- **Interface & Themes**: Switch instantly between English (`lang/en-us.lang`) and Korean (`lang/ko-kr.lang`), toggle dark/light themes, and customize all storage paths from Settings.
 
-Rebuild the C++ application after updating these sources and restart the running
-LAIS service. Updating only the language/configuration files does not install the
-button or the server cancellation behavior. On Windows, use `build.bat --rebuild`.
+---
 
-API clients may send a unique `request_id` (8–128 ASCII letters, digits, `_` or `-`)
-on generation requests, then POST `{"request_id":"<same-id>"}` to
-`/api/generation/stop` using the same authenticated session. IDs cannot be reused
-within the retention window. The cancellation acknowledgement returns
-`status: "stopping"`; the original generation request returns `cancelled: true`
-and `status: "stopped"` after the engine has stopped. A late Stop returns
-`cancelled: false` and `status: "completed"`. Clients omitting the ID still work.
+## Memory & Performance Policy
 
-The new regressions run without downloading models or requiring a GPU:
+- **Progressive DRAM & VRAM Scaling**: `llama-server` launches with `--no-warmup`, memory-mapped weights, and dynamic context/batch/KV-cache scaling (`n_ctx` 8192 → 4096 → 2048, Q8_0 → Q4_0) based on live DRAM pressure so other desktop applications remain responsive.
+- **Immediate Memory Reclamation**: Working-set trimming and page-cache purges run after model load and after generation completes; idle LLM servers automatically unload after the configured timeout (or earlier under high DRAM pressure).
+- **VRAM Chunk Offload**: Optional temporary slot/chunk offloading (`LAIS/cache/vram_chunks`) handles oversized inputs, long outputs, high-resolution images, and multi-clip videos safely within available VRAM, with automatic cleanup.
 
-```bash
-python3 tests/run_generation_stop.py  # Linux, Python 3 and g++
-node tests/run_generation_ui.js
+---
+
+## Directory Layout
+
+### Clean Distributable Release Folder
+Release archives are packaged as `LAIS-release-<version>-<os>-<arch>.zip` (for example, `LAIS-release-3.9.4-windows-amd64.zip`) containing only the portable runtime layout:
+
+```text
+LAIS/
+├── LAIS.exe          # (or LAIS on Linux)
+├── bin/              # External CUDA inference engines (llama-server, sd-cli, ace-lm, ace-synth)
+└── lang/             # UI language packs (en-us.lang, ko-kr.lang)
 ```
 
-They exercise authenticated HTTP cancellation with mock engines, LLM startup,
-queued requests, session isolation, child-process termination, normal requests
-after cancellation, late completion and UI state recovery. Actual GPU inference
-and the Windows process-job path require validation on the target machine.
+### User Data Directory
+All user data and configuration files are created and seeded automatically on first launch under `%USERPROFILE%\LAIS` (Windows) or `$HOME/LAIS` (Linux), and can be overridden via `LAIS_HOME` or Settings:
 
-## Build and install
+```text
+<UserHome>/LAIS/
+├── configs/          # settings.json, sources.json, models.json, download_profiles.json
+├── models/           # Catalog & Hugging Face model weights
+├── chats/            # Saved conversation history (skipped in Secret Mode)
+├── outputs/          # Generated images, videos, audio, and workspace deliverables
+├── memory/           # User memory & LoRA fine-tuning dataset (base weights untouched)
+├── workspaces/       # Per-chat Tasks working directories
+├── venvs/            # Per-chat isolated Python virtual environments
+├── cache/            # Temporary downloads, pip cache, and VRAM chunk staging
+└── logs/             # Engine and application logs
+```
 
-### ACE-Step CUDA LM recovery
+---
 
-If the log lists `acestep-5Hz-lm-4B-Q8_0.gguf -> LM` but rejects
-`lm_model 'acestep-5Hz-lm-4B-Q8_0'`, rebuild only the application with
-`bash build.sh --lais-only` from this project directory, then restart LAIS
-(`./build/lais restart`). On Windows use `build.bat --lais-only` instead.
-This update sends the complete `.gguf` filename for both LM and DiT selection.
-Only an exact registry lookup rejection retries the same selected model's stem
-once, independently for each stage. It never sends an empty/default model name,
-so installed 1.7B/Turbo models cannot silently replace the selected 4B/XL-SFT.
-Synthesis name retries preserve the LM-generated audio codes and metadata.
+## Build & Run from Source
 
-For incompatible engine CLI options or unsupported GPU kernels, use
-`bash build.sh --rebuild` (Windows: `build.bat --rebuild`) to rebuild the CUDA
-engines for the local GPU, then restart LAIS.
+### Prerequisites
+- **Windows**: Visual Studio x64 C++20 toolchain (MSVC v143 recommended for CUDA 13.x), CMake, Ninja, Git, curl, and NVIDIA CUDA Toolkit.
+- **Linux / WSL**: C++20 compiler (`g++`), CMake, Ninja, Git, curl, WebKitGTK / GTK3 dev headers, and NVIDIA CUDA Toolkit.
 
-Both ACE executables are checked for the required `--models`, `--request` and
-`--device` options before reuse. Existing incompatible or missing executables
-are updated and rebuilt by the normal builder or `install engines`. Engine
-updates also work when a previous build left the checkout at a detached HEAD.
-
-Music failures now include the exit code and the last 4 KiB of the engine log.
-Both stdout and stderr are preserved in `~/lais/logs/ace-lm.log` and
-`ace-synth.log`. On an LM allocation or recognized CUDA kernel failure, LAIS
-retries once on CUDA with graphs disabled and supported compatibility options.
-An allocation retry also sets LM CFG to 1 to reduce KV-cache memory; this can
-change the generated audio codes. The first failure is kept in
-`ace-lm-first-attempt.log`. No retry changes to CPU inference.
-
-Invalid intermediate requests and empty audio are rejected. Failure and Stop
-clean up request files and reset the active-engine indicator. GPU-free
-regressions: `python3 tests/run_music_generation.py` (Linux, Python 3, g++).
-Actual CUDA inference and Windows execution require testing on that machine.
-
-### Installation commands
-
-Rebuild the application and CUDA engines for this catalog. Windows requires a
-Visual Studio x64 developer environment; Linux/WSL requires a C++20 toolchain,
-CMake, Ninja, Git, curl and CUDA. The build scripts may install missing dependencies.
-
+### Windows
 ```bat
-build.bat --rebuild
-build\lais.exe models
-build\lais.exe install uncensored image high
-build\lais.exe serve
+build.bat                REM Build LAIS + engines and package LAIS-release-3.9.4-windows-amd64.zip
+build.bat --lais-only    REM Rebuild only LAIS.exe (fast iteration)
+build.bat --rebuild      REM Clean rebuild of CUDA inference engines and LAIS.exe
 ```
 
+### Linux
 ```bash
-bash build.sh --rebuild
-./build/lais models
-./build/lais install uncensored image high
-./build/lais serve
+bash build.sh                # Build LAIS + engines and package LAIS-release-3.9.4-linux-amd64.zip
+bash build.sh --lais-only    # Rebuild only the LAIS binary
+bash build.sh --rebuild      # Clean rebuild of CUDA inference engines and LAIS
 ```
 
-Use `install standard`, `install uncensored`, `install standard llm eco`, or an exact
-model key to limit downloads. `install all` includes both modes and optional assets.
-Compound selectors are combined with AND; required same-mode components are included
-automatically. Running without a command opens the editable interactive shell.
-Linux should run as the normal user, as required by the existing application guard.
+### CLI Mode
+Running `LAIS` with CLI arguments (or without GUI) supports direct model management and interactive shell commands:
+```bash
+LAIS models
+LAIS install standard eco
+LAIS install uncensored image high
+```
 
-An older catalog is backed up as `models.json.pre-2026103103.bak` during migration.
-Existing settings and same-version catalog edits are preserved. The new `.lang`
-files are included in seed copying, installation, restore and generated bundles.
-Changing only `models.json` is insufficient for this update: the coordinator,
-language endpoint and CLI editor also require the new application build.
+---
 
-The delivered source archive includes a Linux application build, source, tests and
-configs. It does not include model weights or CUDA inference-engine binaries.
-Windows users must build their executable locally.
+## Primary Model & Engine Sources
 
-## Primary sources
-
-Pinned revisions, exact file sizes and hashes are recorded in `configs/models.json`.
+Pinned revisions, exact file sizes, and hashes are recorded in `configs/models.json`.
 
 - [Standard Qwen3.8 GGUF](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF), [Huihui abliterated GGUF](https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF)
 - [Standard Qwen3.5 GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), [HauhauCS aggressive uncensored checkpoint and projector](https://huggingface.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive)

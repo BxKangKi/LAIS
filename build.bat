@@ -1,6 +1,6 @@
 @echo off
 REM ==============================================================================
-REM LAIS (Local AI Studio) v3.9.3 - Single Static Windows x64 Builder & Packager
+REM LAIS (Local AI Studio) v3.9.4 - Single Static Windows x64 Builder & Packager
 REM ------------------------------------------------------------------------------
 REM Stores ALL build caches & artifacts under .\build\ (engines, cache, obj,
 REM LAIS.exe, lais.zip, build.log) and installs runtime files into %LAIS_DIR%.
@@ -119,7 +119,7 @@ for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractiv
 for /f "usebackq tokens=*" %%i in (`powershell -NoLogo -NoProfile -NonInteractive -Command "(Get-Content -Raw -Encoding UTF8 '%SOURCES_JSON%' | ConvertFrom-Json).acestep_cpp_repo"`) do set "ACE_REPO=%%i"
 
 echo ==============================================================================
-echo  LAIS (Local AI Studio) v3.9.3 - Single Static Windows x64 Builder ^& Packager
+echo  LAIS (Local AI Studio) v3.9.4 - Single Static Windows x64 Builder ^& Packager
 echo ==============================================================================
 
 set "VS_PATH="
@@ -523,7 +523,13 @@ if not exist "%RAW_BIN%" (
 copy /Y "%RAW_BIN%" "%OUT_BIN%" >NUL
 del /Q "%RAW_BIN%" 2>NUL
 
-set "BUILD_ZIP=%BUILD_OUT_DIR%\LAIS.zip"
+set "LAIS_VERSION=3.9.4"
+set "LAIS_ARCH=amd64"
+if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "LAIS_ARCH=arm64"
+if /I "%PROCESSOR_ARCHITECTURE%"=="x86" set "LAIS_ARCH=x86"
+if /I "%PROCESSOR_ARCHITEW6432%"=="AMD64" set "LAIS_ARCH=amd64"
+if /I "%PROCESSOR_ARCHITEW6432%"=="ARM64" set "LAIS_ARCH=arm64"
+set "BUILD_ZIP=%BUILD_OUT_DIR%\LAIS-release-%LAIS_VERSION%-windows-%LAIS_ARCH%.zip"
 echo [5/5] Packaging clean release bundle (LAIS\LAIS.exe, LAIS\bin, LAIS\lang) into "%BUILD_ZIP%"...
 powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\tools\package_bundle.ps1" -Mode zip -DistDir "%DIST_DIR%" -BinDir "%BIN_DIR%" -LangDir "%LANG_DIR%" -OutBin "%OUT_BIN%" -CacheTmpDir "%BUILD_TMP_DIR%" -ScriptDir "%SCRIPT_DIR%" -BuildZip "%BUILD_ZIP%"
 if errorlevel 1 goto :fail

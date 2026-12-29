@@ -7,6 +7,7 @@
 #include "python_runtime.hpp"
 #include "webui.hpp"
 #include <unordered_set>
+#include <functional>
 
 #ifdef _WIN32
 #include <shellapi.h>
@@ -540,6 +541,264 @@ BridgeResponse LocalApiDispatcher::dispatch(std::string_view method_sv, std::str
 #else
         run_cmd("xdg-open " + shell_quote(cfg_.models_dir) + " >/dev/null 2>&1 &", true);
 #endif
+        return {200, "application/json", "{\"ok\":true}"};
+    }
+
+    // Download Profiles API (Built-in combinations + user-created & shareable JSON profiles)
+    if (method == "GET" && path == "/api/models/profiles") {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfg_mu_);
+            cfg_.reload_if_changed();
+            c = cfg_;
+        }
+        std::unordered_map<std::string, const ModelAsset*> by_key;
+        for (const auto& m : c.models) by_key[m.key] = &m;
+
+        auto expand_keys = [&](const std::vector<std::string>& seed_keys) -> std::vector<std::string> {
+            std::vector<std::string> out;
+            std::unordered_set<std::string> seen;
+            std::function<void(const std::string&)> add_rec = [&](const std::string& k) {
+                if (k.empty() || seen.count(k)) return;
+                auto it = by_key.find(k);
+                if (it == by_key.end()) return;
+                seen.insert(k);
+                out.push_back(k);
+                for (const auto& dep : it->second->dependencies) add_rec(dep);
+            };
+            for (const auto& k : seed_keys) add_rec(k);
+            return out;
+        };
+
+        auto match_catalog = [&](const std::string& safety_mode, const std::string& tier_want,
+                                 const std::unordered_set<std::string>& cats) -> std::vector<std::string> {
+            std::vector<std::string> seeds;
+            for (const auto& m : c.models) {
+                if (!cats.empty() && !cats.count(m.category)) continue;
+                bool safety_ok = (safety_mode == "all") ||
+                                 (m.safety == safety_mode) ||
+                                 (m.safety == "universal");
+                if (!safety_ok) continue;
+                bool tier_ok = (tier_want == "all") ||
+                               (std::find(m.tiers.begin(), m.tiers.end(), tier_want) != m.tiers.end());
+                if (!tier_ok) continue;
+                seeds.push_back(m.key);
+            }
+            return expand_keys(seeds);
+        };
+
+        struct ProfileItem {
+            std::string id;
+            std::string name;
+            std::string description;
+            bool builtin = true;
+            std::vector<std::string> keys;
+        };
+        std::vector<ProfileItem> profiles;
+        const std::unordered_set<std::string> all_cats{};
+        const std::unordered_set<std::string> text_cats{"llm", "coder", "vision"};
+        const std::unordered_set<std::string> media_cats{"image", "video", "music"};
+
+        auto push_builtin = [&](std::string id, std::string name, std::string desc, std::vector<std::string> ks) {
+            if (!ks.empty()) profiles.push_back(ProfileItem{std::move(id), std::move(name), std::move(desc), true, std::move(ks)});
+        };
+
+        push_builtin("standard_eco", "Standard Eco Essential",
+                     "All standard (safe) models in Eco tier for lower VRAM usage.",
+                     match_catalog("standard", "eco", all_cats));
+        push_builtin("standard_high", "Standard High Essential",
+                     "All standard (safe) models in High quality tier.",
+                     match_catalog("standard", "high", all_cats));
+        push_builtin("uncensored_eco", "Uncensored Eco Essential",
+                     "All uncensored models in Eco tier for lower VRAM usage.",
+                     match_catalog("uncensored", "eco", all_cats));
+        push_builtin("uncensored_high", "Uncensored High Essential",
+                     "All uncensored models in High quality tier.",
+                     match_catalog("uncensored", "high", all_cats));
+        push_builtin("chat_tasks_eco", "Chat & Tasks Eco",
+                     "Standard LLM, Coder (Tasks), and Vision models in Eco tier.",
+                     match_catalog("standard", "eco", text_cats));
+        push_builtin("chat_tasks_high", "Chat & Tasks High",
+                     "Standard LLM, Coder (Tasks), and Vision models in High tier.",
+                     match_catalog("standard", "high", text_cats));
+        push_builtin("media_standard_eco", "Media (Image/Video/Music) Eco",
+                     "Standard Image, Video, and Music generation models in Eco tier.",
+                     match_catalog("standard", "eco", media_cats));
+        push_builtin("media_uncensored_high", "Media Uncensored High",
+                     "Uncensored Image, Video, and Music generation models in High tier.",
+                     match_catalog("uncensored", "high", media_cats));
+
+        // Load user-saved profiles from LAIS/configs/download_profiles.json
+        fs::path pf = fs::path(c.configs_dir) / "download_profiles.json";
+        std::error_code ec;
+        if (fs::exists(pf, ec)) {
+            json::Value pj = json::parse(read_file_bytes(pf));
+            if (const json::Value* arr = pj.get("profiles"); arr && arr->is_array()) {
+                for (const auto& item : std::get<json::Array>(arr->v)) {
+                    if (!item.is_object()) continue;
+                    ProfileItem pi;
+                    pi.id = trim_copy(item.get_string("id", ""));
+                    pi.name = trim_copy(item.get_string("name", ""));
+                    pi.description = trim_copy(item.get_string("description", ""));
+                    pi.builtin = false;
+                    if (const json::Value* karr = item.get("keys"); karr && karr->is_array()) {
+                        for (const auto& kv : std::get<json::Array>(karr->v)) {
+                            std::string ks = trim_copy(kv.as_string());
+                            if (!ks.empty()) pi.keys.push_back(ks);
+                        }
+                    }
+                    if (!pi.id.empty() && !pi.name.empty() && !pi.keys.empty()) {
+                        profiles.push_back(std::move(pi));
+                    }
+                }
+            }
+        }
+
+        std::ostringstream o;
+        o << "{\"ok\":true,\"profiles\":[";
+        for (std::size_t i = 0; i < profiles.size(); ++i) {
+            if (i > 0) o << ",";
+            const auto& pr = profiles[i];
+            std::size_t installed_cnt = 0;
+            double total_gb = 0.0;
+            for (const auto& k : pr.keys) {
+                auto it = by_key.find(k);
+                if (it == by_key.end()) continue;
+                total_gb += it->second->approx_gb;
+                fs::path mp = fs::path(c.models_dir) / it->second->subdir / it->second->filename;
+                std::error_code fec;
+                if (fs::exists(mp, fec) && fs::file_size(mp, fec) > 1024 * 1024) {
+                    ++installed_cnt;
+                }
+            }
+            o << "{"
+              << "\"id\":\"" << json::escape(pr.id) << "\","
+              << "\"name\":\"" << json::escape(pr.name) << "\","
+              << "\"description\":\"" << json::escape(pr.description) << "\","
+              << "\"builtin\":" << (pr.builtin ? "true" : "false") << ","
+              << "\"total_count\":" << pr.keys.size() << ","
+              << "\"installed_count\":" << installed_cnt << ","
+              << "\"approx_gb\":" << std::fixed << std::setprecision(2) << total_gb << ","
+              << "\"keys\":[";
+            for (std::size_t ki = 0; ki < pr.keys.size(); ++ki) {
+                if (ki > 0) o << ",";
+                o << "\"" << json::escape(pr.keys[ki]) << "\"";
+            }
+            o << "]}";
+        }
+        o << "]}";
+        return {200, "application/json", o.str()};
+    }
+    if (method == "POST" && (path == "/api/models/profiles" || path == "/api/models/profiles/import" || path == "/api/models/profiles/delete")) {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfg_mu_);
+            c = cfg_;
+        }
+        json::Value j = json::parse(body);
+        if (!j.is_object()) {
+            return {400, "application/json", "{\"ok\":false,\"error\":\"Invalid JSON\"}"};
+        }
+        fs::path pf = fs::path(c.configs_dir) / "download_profiles.json";
+        struct UserProf { std::string id; std::string name; std::string description; std::vector<std::string> keys; };
+        std::vector<UserProf> existing;
+        std::error_code ec;
+        if (fs::exists(pf, ec)) {
+            json::Value pj = json::parse(read_file_bytes(pf));
+            if (const json::Value* arr = pj.get("profiles"); arr && arr->is_array()) {
+                for (const auto& item : std::get<json::Array>(arr->v)) {
+                    if (!item.is_object()) continue;
+                    UserProf up;
+                    up.id = trim_copy(item.get_string("id", ""));
+                    up.name = trim_copy(item.get_string("name", ""));
+                    up.description = trim_copy(item.get_string("description", ""));
+                    if (const json::Value* karr = item.get("keys"); karr && karr->is_array()) {
+                        for (const auto& kv : std::get<json::Array>(karr->v)) {
+                            std::string ks = trim_copy(kv.as_string());
+                            if (!ks.empty()) up.keys.push_back(ks);
+                        }
+                    }
+                    if (!up.id.empty() && !up.name.empty() && !up.keys.empty()) existing.push_back(std::move(up));
+                }
+            }
+        }
+
+        auto save_profiles = [&]() -> bool {
+            std::ostringstream out;
+            out << "{\n  \"lais_profiles_version\": 1,\n  \"profiles\": [\n";
+            for (std::size_t i = 0; i < existing.size(); ++i) {
+                if (i > 0) out << ",\n";
+                const auto& up = existing[i];
+                out << "    {\"id\":\"" << json::escape(up.id)
+                    << "\",\"name\":\"" << json::escape(up.name)
+                    << "\",\"description\":\"" << json::escape(up.description)
+                    << "\",\"keys\":[";
+                for (std::size_t ki = 0; ki < up.keys.size(); ++ki) {
+                    if (ki > 0) out << ",";
+                    out << "\"" << json::escape(up.keys[ki]) << "\"";
+                }
+                out << "]}";
+            }
+            out << "\n  ]\n}\n";
+            return write_file_atomic(pf, out.str(), 0644);
+        };
+
+        auto upsert_one = [&](const json::Value& obj) -> bool {
+            if (!obj.is_object()) return false;
+            std::string name = trim_copy(obj.get_string("name", ""));
+            std::string desc = trim_copy(obj.get_string("description", ""));
+            std::string id = trim_copy(obj.get_string("id", ""));
+            std::vector<std::string> keys;
+            std::unordered_set<std::string> seen;
+            if (const json::Value* karr = obj.get("keys"); karr && karr->is_array()) {
+                for (const auto& kv : std::get<json::Array>(karr->v)) {
+                    std::string ks = trim_copy(kv.as_string());
+                    if (!ks.empty() && !seen.count(ks)) { seen.insert(ks); keys.push_back(ks); }
+                }
+            }
+            if (name.empty() || keys.empty()) return false;
+            if (id.empty() || id.rfind("user_", 0) != 0) {
+                static std::atomic<int> pseq{1};
+                id = "user_" + std::to_string(std::time(nullptr)) + "_" + std::to_string(pseq.fetch_add(1));
+            }
+            bool updated = false;
+            for (auto& up : existing) {
+                if (up.id == id) { up.name = name; up.description = desc; up.keys = keys; updated = true; break; }
+            }
+            if (!updated) existing.push_back(UserProf{id, name, desc, keys});
+            return true;
+        };
+
+        if (path == "/api/models/profiles/delete") {
+            std::string del_id = trim_copy(j.get_string("id", ""));
+            auto old_sz = existing.size();
+            existing.erase(std::remove_if(existing.begin(), existing.end(),
+                [&](const UserProf& u) { return u.id == del_id; }), existing.end());
+            if (existing.size() == old_sz) {
+                return {404, "application/json", "{\"ok\":false,\"error\":\"Profile not found or built-in\"}"};
+            }
+            save_profiles();
+            return {200, "application/json", "{\"ok\":true}"};
+        }
+        if (path == "/api/models/profiles/import") {
+            int imported = 0;
+            if (const json::Value* arr = j.get("profiles"); arr && arr->is_array()) {
+                for (const auto& item : std::get<json::Array>(arr->v)) {
+                    if (upsert_one(item)) ++imported;
+                }
+            } else if (upsert_one(j)) {
+                imported = 1;
+            }
+            if (imported == 0) {
+                return {400, "application/json", "{\"ok\":false,\"error\":\"No valid profile (name + keys) found in JSON\"}"};
+            }
+            save_profiles();
+            return {200, "application/json", "{\"ok\":true,\"imported\":" + std::to_string(imported) + "}"};
+        }
+        if (!upsert_one(j)) {
+            return {400, "application/json", "{\"ok\":false,\"error\":\"Profile name and at least one model are required\"}"};
+        }
+        save_profiles();
         return {200, "application/json", "{\"ok\":true}"};
     }
 
